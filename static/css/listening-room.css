@@ -232,6 +232,7 @@ h1, h2, h3, h4, .section-title, .track-title {
     .progress-container { gap: 7px; }
     .time { min-width: 36px; }
     .volume-control { top: 10px; right: 8px; gap: 0; }
+    .player-bar:has(#player-lyric:not([hidden])) .volume-control { top: 35px; }
     .download-progress-wrapper, .queue-popover { bottom: 182px; }
     .lyrics-panel {
         top: var(--mobile-viewport-offset, 0px);

@@ -1416,10 +1416,12 @@ body, .app-container {
         padding-bottom: calc(12px + env(safe-area-inset-bottom));
     }
 
-    .now-playing { width: 100%; padding-right: 104px; }
+    .now-playing { width: 100%; padding-right: 0; }
+    .player-track-row { padding-right: 104px; }
     .player-controls { width: 100%; }
     .control-buttons { width: 100%; justify-content: center; gap: 2px; }
     .volume-control { display: flex; position: absolute; top: 12px; right: 10px; width: auto; min-width: 0; gap: 8px; }
+    .player-bar:has(#player-lyric:not([hidden])) .volume-control { top: 35px; }
     .volume-slider { display: none; }
 
     .playlist-header-main { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
