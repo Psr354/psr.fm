@@ -357,9 +357,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${out.trim()}...`;
     }
 
+    function getPosterPlaylistId() {
+        return state.viewedPlaylistId || state.currentPlaylistId;
+    }
+
+    function getPosterPlaylistSongs() {
+        if (Array.isArray(state.viewedPlaylistSongs) && state.viewedPlaylistSongs.length) {
+            return state.viewedPlaylistSongs;
+        }
+        return Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
+    }
+
     function renderSongList() {
         if (!songListEl) return;
-        const songs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
+        const songs = getPosterPlaylistSongs();
         if (!songs.length) {
             songListEl.innerHTML = '<div class="poster-empty">Playlist kosong. Tambahkan lagu terlebih dahulu.</div>';
             if (countEl) countEl.textContent = '0 / 5';
@@ -722,7 +733,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function renderPoster() {
         const token = ++renderToken;
-        const songs = (Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [])
+        const songs = getPosterPlaylistSongs()
             .filter((s) => selectedIds.has(String(s.id)))
             .slice(0, MAX_SONGS);
 
@@ -1079,8 +1090,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function openPosterModal() {
-        const songs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
-        reconcilePosterSelection(state.currentPlaylistId, songs);
+        const songs = getPosterPlaylistSongs();
+        reconcilePosterSelection(getPosterPlaylistId(), songs);
         renderSongList();
         syncSliderReadout(cardOpacityInput);
         updateCardInspector();
@@ -1101,7 +1112,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     selectFirstBtn?.addEventListener('click', () => {
-        const songs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
+        const songs = getPosterPlaylistSongs();
         selectedIds = new Set(songs.slice(0, MAX_SONGS).map((s) => String(s.id)));
         renderSongList();
         renderPoster();

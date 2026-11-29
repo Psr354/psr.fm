@@ -269,6 +269,7 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
 
     async function openPlaylist(playlist) {
         state.currentPlaylistId = playlist.id;
+        state.viewedPlaylistId = playlist.id;
         state.currentPlaylist = playlist;
         if (el.playlistTitle) el.playlistTitle.innerText = playlist.name;
 
@@ -301,6 +302,8 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
                             throw new Error(data.error || 'Failed to delete playlist');
                         }
                         state.currentPlaylistId = null;
+                        state.viewedPlaylistId = null;
+                        state.viewedPlaylistSongs = [];
                         loadPlaylists();
                         showView('dashboard');
                         showToast('Playlist deleted');
@@ -328,6 +331,7 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
                 state.currentPlaylistSongs = offlinePlaylist.songs;
             }
         }
+        state.viewedPlaylistSongs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
         renderSongs(state.currentPlaylistSongs, 'playlist-songs-list', true);
         updatePlaylistMeta();
         updateOfflineButton();
@@ -382,12 +386,14 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
 
             const byId = new Map(state.currentPlaylistSongs.map(song => [song.id, song]));
             state.currentPlaylistSongs = songIds.map(songId => byId.get(songId)).filter(Boolean);
+            state.viewedPlaylistSongs = state.currentPlaylistSongs;
             updatePlaylistMeta();
 
             try {
                 await savePlaylistSongOrder(songIds);
                 showToast('Playlist order saved', 'success');
-                renderSongs(state.currentPlaylistSongs, 'playlist-songs-list', true);
+                state.viewedPlaylistSongs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
+        renderSongs(state.currentPlaylistSongs, 'playlist-songs-list', true);
                 highlightPlayingSong();
             } catch (err) {
                 showToast(err.message || 'Failed to save song order', 'error');

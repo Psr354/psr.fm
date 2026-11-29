@@ -591,12 +591,77 @@
                 <p id="lyrics-subtitle" class="lyrics-subtitle">Cached lyrics will appear here.</p>
             </div>
             <div class="lyrics-header-actions">
-                <button id="lyrics-focus-btn" class="lyrics-focus-btn" type="button" aria-label="Toggle focused lyrics" aria-pressed="false" title="Focus mode">
-                    <i class="fas fa-expand-alt" aria-hidden="true"></i>
-                </button>
-                <button id="lyrics-close-btn" class="lyrics-close-btn" aria-label="Close lyrics panel">
-                    <i class="fas fa-times"></i>
-                </button>
+                <div class="lyrics-header-top-actions">
+                    <button id="lyrics-focus-btn" class="lyrics-focus-btn" type="button" aria-label="Toggle focused lyrics" aria-pressed="false" title="Focus mode">
+                        <i class="fas fa-expand-alt" aria-hidden="true"></i>
+                    </button>
+                    <button id="lyrics-close-btn" class="lyrics-close-btn" aria-label="Close lyrics panel">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="lyrics-customize-wrap">
+                    <button id="lyrics-customize-btn" class="lyrics-customize-btn" type="button" aria-label="Customize lyrics panel colors" aria-expanded="false" aria-controls="lyrics-customize-popover" title="Customize panel colors">
+                        <i class="fas fa-palette" aria-hidden="true"></i>
+                        <span>Customize</span>
+                    </button>
+                    <div id="lyrics-customize-popover" class="lyrics-customize-popover" role="dialog" aria-label="Customize lyrics panel colors" aria-hidden="true">
+                        <div class="lyrics-customize-popover-header">
+                            <div>
+                                <div class="lyrics-customize-title">Panel Unik</div>
+                                <div id="lyrics-customize-scope" class="lyrics-customize-scope">Khusus lagu ini</div>
+                            </div>
+                            <button id="lyrics-customize-reset-btn" class="lyrics-customize-reset-btn" type="button" title="Kembali ke tema utama">Reset</button>
+                        </div>
+                        <div class="lyrics-customize-presets" aria-label="Preset unik panel">
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="aurora" data-style="aurora" data-bg="#071318" data-bg-end="#0d2b2b" data-accent="#2dd4bf" data-text="#ecfeff" title="Aurora Borealis (Bergerak)" style="background: linear-gradient(135deg, #071318 0%, #0d2b2b 58%, #2dd4bf 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="sunset" data-style="wave" data-bg="#2e1065" data-bg-end="#be185d" data-accent="#fb923c" data-text="#fff7ed" title="Sunset Wave (Ombak)" style="background: linear-gradient(135deg, #2e1065 0%, #be185d 55%, #fb923c 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="cyber" data-style="neon" data-bg="#090514" data-bg-end="#1b0b33" data-accent="#f43f5e" data-text="#fdf2f8" title="Cyberpunk Neon (Denyut)" style="background: linear-gradient(135deg, #090514 0%, #1b0b33 60%, #f43f5e 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="ocean" data-style="aurora" data-bg="#041526" data-bg-end="#0a2e4d" data-accent="#38bdf8" data-text="#f0f9ff" title="Ocean Biolume (Bergerak)" style="background: linear-gradient(135deg, #041526 0%, #0a2e4d 58%, #38bdf8 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="prism" data-style="prism" data-bg="#111827" data-bg-end="#312e81" data-accent="#c084fc" data-text="#f8fafc" title="Prism Holo (Kilau)" style="background: linear-gradient(135deg, #111827 0%, #312e81 55%, #c084fc 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="velvet" data-style="spotlight" data-bg="#18100c" data-bg-end="#3b1d12" data-accent="#fbbf24" data-text="#fffbeb" title="Velvet Gold (Sorot)" style="background: linear-gradient(135deg, #18100c 0%, #3b1d12 58%, #fbbf24 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="matcha" data-style="wave" data-bg="#0b1c14" data-bg-end="#14452f" data-accent="#4ade80" data-text="#f0fdf4" title="Matcha Breeze (Ombak)" style="background: linear-gradient(135deg, #0b1c14 0%, #14452f 58%, #4ade80 100%);"></button>
+                            <button type="button" class="lyrics-panel-preset" data-panel-preset="sakura" data-style="gradasi" data-bg="#fdf2f8" data-bg-end="#fbcfe8" data-accent="#db2777" data-text="#4a044e" title="Sakura Paper (Gradasi)" style="background: linear-gradient(135deg, #fdf2f8 0%, #fbcfe8 58%, #db2777 100%);"></button>
+                        </div>
+                        <div class="lyrics-customize-styles" role="group" aria-label="Gaya animasi panel">
+                            <button type="button" class="lyrics-style-pill active" data-panel-style="gradasi">Gradasi</button>
+                            <button type="button" class="lyrics-style-pill" data-panel-style="aurora">Aurora</button>
+                            <button type="button" class="lyrics-style-pill" data-panel-style="wave">Ombak</button>
+                            <button type="button" class="lyrics-style-pill" data-panel-style="neon">Neon</button>
+                            <button type="button" class="lyrics-style-pill" data-panel-style="prism">Prisma</button>
+                            <button type="button" class="lyrics-style-pill" data-panel-style="spotlight">Sorot</button>
+                        </div>
+                        <div class="lyrics-customize-fields">
+                            <label class="lyrics-customize-field" for="lyrics-panel-bg-picker">
+                                <span>Warna 1</span>
+                                <span class="lyrics-customize-picker-group">
+                                    <input type="color" id="lyrics-panel-bg-picker" class="lyrics-customize-color-input" value="#0e110f" aria-label="Warna utama latar panel lirik">
+                                    <input type="text" id="lyrics-panel-bg-hex" class="lyrics-customize-hex-input" value="#0E110F" maxlength="7" aria-label="Kode hex warna utama latar panel lirik">
+                                </span>
+                            </label>
+                            <label class="lyrics-customize-field" for="lyrics-panel-bg-end-picker">
+                                <span>Warna 2</span>
+                                <span class="lyrics-customize-picker-group">
+                                    <input type="color" id="lyrics-panel-bg-end-picker" class="lyrics-customize-color-input" value="#18221e" aria-label="Warna kedua gradasi panel lirik">
+                                    <input type="text" id="lyrics-panel-bg-end-hex" class="lyrics-customize-hex-input" value="#18221E" maxlength="7" aria-label="Kode hex warna kedua gradasi panel lirik">
+                                </span>
+                            </label>
+                            <label class="lyrics-customize-field" for="lyrics-panel-accent-picker">
+                                <span>Sorotan</span>
+                                <span class="lyrics-customize-picker-group">
+                                    <input type="color" id="lyrics-panel-accent-picker" class="lyrics-customize-color-input" value="#30d66b" aria-label="Warna sorotan panel lirik">
+                                    <input type="text" id="lyrics-panel-accent-hex" class="lyrics-customize-hex-input" value="#30D66B" maxlength="7" aria-label="Kode hex sorotan panel lirik">
+                                </span>
+                            </label>
+                            <label class="lyrics-customize-field" for="lyrics-panel-text-picker">
+                                <span>Teks</span>
+                                <span class="lyrics-customize-picker-group">
+                                    <input type="color" id="lyrics-panel-text-picker" class="lyrics-customize-color-input" value="#f5f7f5" aria-label="Warna teks panel lirik">
+                                    <input type="text" id="lyrics-panel-text-hex" class="lyrics-customize-hex-input" value="#F5F7F5" maxlength="7" aria-label="Kode hex teks panel lirik">
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
         <div class="lyrics-status-row">
