@@ -1099,6 +1099,42 @@ button { touch-action: manipulation; }
     .lyrics-animation-menu-wrap {
         display: flex;
     }
+
+    body.lyrics-panel-open .player-bar {
+        background: var(--lyrics-panel-navbar-bg, var(--bg-elevated)) !important;
+        background-color: var(--lyrics-panel-navbar-bg, var(--bg-elevated)) !important;
+        border-top-color: var(--lyrics-panel-navbar-border, var(--border-subtle)) !important;
+        color: var(--lyrics-panel-navbar-text, var(--text-primary));
+    }
+
+    body.lyrics-panel-open .player-bar .slider-fill {
+        background: var(--lyrics-panel-navbar-accent, var(--accent-color));
+    }
+
+    body.lyrics-panel-open .player-bar .control-btn:not(.play-btn),
+    body.lyrics-panel-open .player-bar .time,
+    body.lyrics-panel-open .player-bar .now-playing-info h4 {
+        color: var(--lyrics-panel-navbar-text, var(--text-primary));
+    }
+
+    body.lyrics-panel-open .player-bar .now-playing-info p {
+        color: var(--lyrics-panel-navbar-text, var(--text-secondary));
+        opacity: 0.78;
+    }
+
+    body.lyrics-panel-open .player-bar .control-btn.active,
+    body.lyrics-panel-open .player-bar .volume-btn.active {
+        color: var(--lyrics-panel-navbar-accent, var(--accent-color));
+    }
+
+    body.lyrics-panel-open .player-bar .play-btn {
+        background: var(--lyrics-panel-navbar-text, var(--text-primary));
+        color: var(--lyrics-panel-navbar-bg, #000000);
+    }
+
+    body.lyrics-panel-open .player-bar .play-btn:hover {
+        background: var(--lyrics-panel-navbar-accent, var(--accent-color));
+    }
 }
 
 .lyrics-animation-menu-wrap { position: relative; }
@@ -1476,6 +1512,23 @@ body, .app-container {
         max-width: 100%;
         height: var(--mobile-viewport-height, 100dvh);
         padding: max(16px, env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom));
+    }
+
+    .lyrics-panel[data-panel-style="aurora"]::before,
+    .lyrics-panel[data-panel-style="aurora"]::after,
+    .lyrics-panel[data-panel-style="prism"]::before {
+        filter: none;
+        opacity: 0.34;
+        backface-visibility: hidden;
+    }
+
+    .lyrics-body {
+        transform: translateZ(0);
+        backface-visibility: hidden;
+    }
+
+    .lyric-line {
+        backface-visibility: hidden;
     }
 
     body.lyrics-panel-open {
