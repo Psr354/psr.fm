@@ -1100,39 +1100,39 @@ button { touch-action: manipulation; }
         display: flex;
     }
 
-    body.lyrics-panel-open .player-bar {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar {
         background: var(--lyrics-panel-navbar-bg, var(--bg-elevated)) !important;
         background-color: var(--lyrics-panel-navbar-bg, var(--bg-elevated)) !important;
         border-top-color: var(--lyrics-panel-navbar-border, var(--border-subtle)) !important;
         color: var(--lyrics-panel-navbar-text, var(--text-primary));
     }
 
-    body.lyrics-panel-open .player-bar .slider-fill {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .slider-fill {
         background: var(--lyrics-panel-navbar-accent, var(--accent-color));
     }
 
-    body.lyrics-panel-open .player-bar .control-btn:not(.play-btn),
-    body.lyrics-panel-open .player-bar .time,
-    body.lyrics-panel-open .player-bar .now-playing-info h4 {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .control-btn:not(.play-btn),
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .time,
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .now-playing-info h4 {
         color: var(--lyrics-panel-navbar-text, var(--text-primary));
     }
 
-    body.lyrics-panel-open .player-bar .now-playing-info p {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .now-playing-info p {
         color: var(--lyrics-panel-navbar-text, var(--text-secondary));
         opacity: 0.78;
     }
 
-    body.lyrics-panel-open .player-bar .control-btn.active,
-    body.lyrics-panel-open .player-bar .volume-btn.active {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .control-btn.active,
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .volume-btn.active {
         color: var(--lyrics-panel-navbar-accent, var(--accent-color));
     }
 
-    body.lyrics-panel-open .player-bar .play-btn {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .play-btn {
         background: var(--lyrics-panel-navbar-text, var(--text-primary));
         color: var(--lyrics-panel-navbar-bg, #000000);
     }
 
-    body.lyrics-panel-open .player-bar .play-btn:hover {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .play-btn:hover {
         background: var(--lyrics-panel-navbar-accent, var(--accent-color));
     }
 }
