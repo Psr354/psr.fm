@@ -9,7 +9,8 @@
     --focus-ring: #6ee7a0; --radius-sm: 8px; --radius-md: 12px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: 'Inter', sans-serif; background-color: var(--bg-main); color: var(--text-primary); overflow: hidden; height: 100vh; display: flex; flex-direction: column; letter-spacing: 0; }
+html { overflow-x: hidden; overflow-x: clip; width: 100%; }
+body { font-family: 'Inter', sans-serif; background-color: var(--bg-main); color: var(--text-primary); overflow: hidden; width: 100%; max-width: 100%; height: 100vh; display: flex; flex-direction: column; letter-spacing: 0; }
 .skip-link { position: fixed; top: 12px; left: 12px; z-index: 200; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--text-primary); color: #050505; font-weight: 800; transform: translateY(-150%); transition: transform 0.2s ease; }
 .skip-link:focus { transform: translateY(0); }
 button, input, select, textarea { font: inherit; }
@@ -233,8 +234,10 @@ button { touch-action: manipulation; }
     border-radius: 14px;
     box-shadow: -28px 0 54px rgba(0, 0, 0, 0.58);
     z-index: 120;
-    transform: translateX(100%);
-    transition: transform 0.28s ease, background 0.25s ease, border-color 0.25s ease;
+    transform: translateX(calc(100% + 24px));
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.28s ease, visibility 0s linear 0.28s, background 0.25s ease, border-color 0.25s ease;
     display: flex;
     flex-direction: column;
     padding: 24px;
@@ -244,6 +247,9 @@ button { touch-action: manipulation; }
 
 .lyrics-panel.open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 0.28s ease, visibility 0s linear 0s, background 0.25s ease, border-color 0.25s ease;
 }
 
 .lyrics-panel > * {
@@ -1451,7 +1457,8 @@ body, .app-container {
         right: 0;
         bottom: auto;
         height: var(--mobile-viewport-height, 100dvh);
-        width: 100vw;
+        width: auto;
+        max-width: 100%;
         border-left: none;
         border-right: none;
         border-top: 0;
@@ -1465,7 +1472,8 @@ body, .app-container {
     .lyrics-panel.lyrics-focus-mode {
         left: 0;
         right: 0;
-        width: 100vw;
+        width: auto;
+        max-width: 100%;
         height: var(--mobile-viewport-height, 100dvh);
         padding: max(16px, env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom));
     }
