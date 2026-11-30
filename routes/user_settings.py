@@ -6,15 +6,20 @@ from flask_login import login_required, current_user
 
 from services.database import (
     get_user_playback_state, save_user_playback_state,
-    get_user_theme, save_user_theme
+    get_user_theme, save_user_theme,
+    get_user_lyrics_panel_colors, save_user_lyrics_panel_colors
 )
 from services.common import get_json_object, get_database_path, is_valid_hex_color
 
 user_settings_bp = Blueprint('user_settings', __name__)
 
 MAX_THEME_PAYLOAD_BYTES = 8 * 1024
+MAX_LYRICS_PANEL_PAYLOAD_BYTES = 64 * 1024
 MAX_PLAYBACK_PAYLOAD_BYTES = 64 * 1024
 MAX_PLAYBACK_QUEUE_ITEMS = 100
+
+LYRICS_PANEL_HEX_FIELDS = {'bg', 'bgEnd', 'accent', 'text'}
+LYRICS_PANEL_STYLES = {'gradasi', 'aurora', 'wave', 'neon', 'prism', 'spotlight'}
 
 THEME_HEX_FIELDS = {
     'accent', 'accentHover', 'bgCustom', 'sidebarCustom',
@@ -218,4 +223,57 @@ def save_user_theme_route():
     sio = getattr(current_app, 'socketio', None)
     if sio:
         sio.emit('theme_sync', validated, room=f'user_{current_user.id}')
+    return jsonify({'status': 'success'})
+
+
+def _validate_lyrics_panel_payload(payload):
+    if not isinstance(payload, dict):
+        return None, 'Invalid lyrics panel payload'
+    if len(json.dumps(payload, separators=(',', ':')).encode('utf-8')) > MAX_LYRICS_PANEL_PAYLOAD_BYTES:
+        return None, 'Lyrics panel payload too large'
+
+    cleaned = {}
+    for song_id, entry in payload.items():
+        song_key = str(song_id).strip()
+        if not song_key or len(song_key) > 64 or not isinstance(entry, dict):
+            return None, 'Invalid lyrics panel entry'
+        clean_entry = {}
+        for key, value in entry.items():
+            if key in LYRICS_PANEL_HEX_FIELDS:
+                if not is_valid_hex_color(value):
+                    return None, f'Invalid hex color for {key}'
+                clean_entry[key] = value.strip().lower()
+            elif key == 'style':
+                if not isinstance(value, str) or value not in LYRICS_PANEL_STYLES:
+                    return None, 'Invalid lyrics panel style'
+                clean_entry['style'] = value
+            else:
+                return None, f'Unknown lyrics panel field: {key}'
+        if clean_entry:
+            cleaned[song_key] = clean_entry
+    return cleaned, None
+
+
+@user_settings_bp.route('/api/user-settings/lyrics-panel', methods=['GET'])
+@login_required
+def get_user_lyrics_panel_route():
+    db_path = get_database_path()
+    colors = get_user_lyrics_panel_colors(db_path, current_user.id)
+    return jsonify({'status': 'success', 'lyricsPanelColors': colors})
+
+
+@user_settings_bp.route('/api/user-settings/lyrics-panel', methods=['POST'])
+@login_required
+def save_user_lyrics_panel_route():
+    payload = get_json_object()
+    if payload is None:
+        return jsonify({'error': 'Invalid JSON'}), 400
+    validated, error = _validate_lyrics_panel_payload(payload)
+    if error:
+        return jsonify({'error': error}), 400
+    db_path = get_database_path()
+    save_user_lyrics_panel_colors(db_path, current_user.id, validated)
+    sio = getattr(current_app, 'socketio', None)
+    if sio:
+        sio.emit('lyrics_panel_sync', validated, room=f'user_{current_user.id}')
     return jsonify({'status': 'success'})

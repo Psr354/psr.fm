@@ -1159,40 +1159,99 @@ document.addEventListener('DOMContentLoaded', () => {
         return userId ? `psr_lyrics_panel_colors_v1_${userId}` : 'psr_lyrics_panel_colors_v1';
     }
 
+    function populateLyricsPanelOverrides(parsed) {
+        lyricsPanelOverrides.clear();
+        if (!parsed || typeof parsed !== 'object') return;
+        for (const [songId, entry] of Object.entries(parsed)) {
+            if (!entry || typeof entry !== 'object') continue;
+            const clean = {};
+            const bg = normalizeLyricsHex(entry.bg);
+            const bgEnd = normalizeLyricsHex(entry.bgEnd);
+            const accent = normalizeLyricsHex(entry.accent);
+            const text = normalizeLyricsHex(entry.text);
+            const style = normalizeLyricsPanelStyle(entry.style);
+            if (bg) clean.bg = bg;
+            if (bgEnd) clean.bgEnd = bgEnd;
+            if (accent) clean.accent = accent;
+            if (text) clean.text = text;
+            if (style) clean.style = style;
+            if (Object.keys(clean).length) {
+                lyricsPanelOverrides.set(String(songId), clean);
+            }
+        }
+    }
+
     function loadLyricsPanelOverrides() {
         lyricsPanelOverrides.clear();
         try {
             const raw = localStorage.getItem(getLyricsPanelStorageKey());
             if (!raw) return;
-            const parsed = JSON.parse(raw);
-            if (!parsed || typeof parsed !== 'object') return;
-            for (const [songId, entry] of Object.entries(parsed)) {
-                if (!entry || typeof entry !== 'object') continue;
-                const clean = {};
-                const bg = normalizeLyricsHex(entry.bg);
-                const bgEnd = normalizeLyricsHex(entry.bgEnd);
-                const accent = normalizeLyricsHex(entry.accent);
-                const text = normalizeLyricsHex(entry.text);
-                const style = normalizeLyricsPanelStyle(entry.style);
-                if (bg) clean.bg = bg;
-                if (bgEnd) clean.bgEnd = bgEnd;
-                if (accent) clean.accent = accent;
-                if (text) clean.text = text;
-                if (style) clean.style = style;
-                if (Object.keys(clean).length) {
-                    lyricsPanelOverrides.set(String(songId), clean);
-                }
-            }
+            populateLyricsPanelOverrides(JSON.parse(raw));
         } catch (_) {}
     }
 
-    function saveLyricsPanelOverrides() {
+    function buildLyricsPanelOverridesPayload() {
+        const payload = {};
+        for (const [songId, entry] of lyricsPanelOverrides.entries()) {
+            payload[songId] = entry;
+        }
+        return payload;
+    }
+
+    let lyricsPanelSyncTimer = null;
+    function pushLyricsPanelOverridesToServer(payload = buildLyricsPanelOverridesPayload()) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        if (typeof fetch !== 'function') return;
+        fetch('/api/user-settings/lyrics-panel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        }).catch(() => {});
+    }
+
+    function scheduleLyricsPanelServerSync() {
+        if (typeof setTimeout !== 'function') {
+            pushLyricsPanelOverridesToServer();
+            return;
+        }
+        if (lyricsPanelSyncTimer) clearTimeout(lyricsPanelSyncTimer);
+        lyricsPanelSyncTimer = setTimeout(() => {
+            lyricsPanelSyncTimer = null;
+            pushLyricsPanelOverridesToServer();
+        }, 250);
+    }
+
+    function saveLyricsPanelOverrides(syncServer = true) {
+        const payload = buildLyricsPanelOverridesPayload();
         try {
-            const payload = {};
-            for (const [songId, entry] of lyricsPanelOverrides.entries()) {
-                payload[songId] = entry;
-            }
             localStorage.setItem(getLyricsPanelStorageKey(), JSON.stringify(payload));
+        } catch (_) {}
+        if (syncServer) {
+            scheduleLyricsPanelServerSync();
+        }
+    }
+
+    function applyRemoteLyricsPanelOverrides(remoteColors) {
+        if (!remoteColors || typeof remoteColors !== 'object') return;
+        populateLyricsPanelOverrides(remoteColors);
+        saveLyricsPanelOverrides(false);
+        applyLyricsPanelTheme();
+    }
+
+    async function syncLyricsPanelOverridesFromServer() {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        if (typeof fetch !== 'function') return;
+        try {
+            const res = await fetch('/api/user-settings/lyrics-panel');
+            if (!res.ok) return;
+            const data = await res.json();
+            const serverColors = data && typeof data.lyricsPanelColors === 'object' ? data.lyricsPanelColors : null;
+            if (!serverColors) return;
+            if (Object.keys(serverColors).length > 0) {
+                applyRemoteLyricsPanelOverrides(serverColors);
+            } else if (lyricsPanelOverrides.size > 0) {
+                pushLyricsPanelOverridesToServer();
+            }
         } catch (_) {}
     }
 
@@ -1364,6 +1423,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     loadLyricsPanelOverrides();
     applyLyricsPanelTheme();
+    syncLyricsPanelOverridesFromServer();
+    if (typeof window !== 'undefined') {
+        window.handleLyricsPanelSync = applyRemoteLyricsPanelOverrides;
+    }
 
     el.lyricsCloseBtn?.addEventListener('click', closeLyricsPanel);
     el.lyricsCustomizeBtn?.addEventListener('click', () => {

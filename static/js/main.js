@@ -350,6 +350,11 @@ document.addEventListener('DOMContentLoaded', () => {
             window.handleThemeSync(remoteTheme);
         }
     });
+    socket.on('lyrics_panel_sync', (remoteColors) => {
+        if (typeof window.handleLyricsPanelSync === 'function') {
+            window.handleLyricsPanelSync(remoteColors);
+        }
+    });
 
     function connectRealtime() {
         if (!navigator.onLine) return;

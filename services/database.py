@@ -600,10 +600,15 @@ def _init_settings_and_jobs_tables(cursor):
         CREATE TABLE IF NOT EXISTS user_settings (
             user_id INTEGER PRIMARY KEY,
             theme_json TEXT DEFAULT '',
+            lyrics_panel_json TEXT DEFAULT '',
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         )
     ''')
+    cursor.execute("PRAGMA table_info(user_settings)")
+    user_settings_columns = [row[1] for row in cursor.fetchall()]
+    if 'lyrics_panel_json' not in user_settings_columns:
+        cursor.execute("ALTER TABLE user_settings ADD COLUMN lyrics_panel_json TEXT DEFAULT ''")
 
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS download_jobs (
@@ -1053,6 +1058,42 @@ def save_user_theme(database_path, user_id, theme_dict):
                 theme_json = excluded.theme_json,
                 updated_at = CURRENT_TIMESTAMP
         ''', (user_id, json.dumps(theme_dict)))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def get_user_lyrics_panel_colors(database_path, user_id):
+    import json
+    conn = get_db_connection(database_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute('SELECT lyrics_panel_json FROM user_settings WHERE user_id = ?', (user_id,))
+        row = cursor.fetchone()
+        if row and row['lyrics_panel_json']:
+            try:
+                parsed = json.loads(row['lyrics_panel_json'])
+                return parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                return {}
+        return {}
+    finally:
+        conn.close()
+
+
+def save_user_lyrics_panel_colors(database_path, user_id, colors_dict):
+    import json
+    conn = get_db_connection(database_path)
+    try:
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO user_settings (user_id, lyrics_panel_json, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id) DO UPDATE SET
+                lyrics_panel_json = excluded.lyrics_panel_json,
+                updated_at = CURRENT_TIMESTAMP
+        ''', (user_id, json.dumps(colors_dict)))
         conn.commit()
         return True
     finally:
