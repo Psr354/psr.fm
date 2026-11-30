@@ -42,8 +42,17 @@ document.addEventListener('DOMContentLoaded', () => {
     let eqFilterTail = null;
     let normCompressorNode = null;
     let normMakeupGainNode = null;
+    let safetyLimiterNode = null;
     let eqAnalyser = null;
     let masterGainNode = null;
+
+    function isEqProcessingNeeded() {
+        return Boolean(
+            state.eqEnabled
+            || state.normEnabled
+            || (state.autoEqEnabled && Array.isArray(state.autoEqFilters) && state.autoEqFilters.length > 0)
+        );
+    }
 
     function parseAutoEqText(rawText) {
         const lines = String(rawText || '').split(/\r?\n/);
@@ -130,11 +139,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 normCompressorNode.ratio.setTargetAtTime(4, t, 0.02);
                 normCompressorNode.attack.setTargetAtTime(0.005, t, 0.02);
                 normCompressorNode.release.setTargetAtTime(0.15, t, 0.02);
-                normMakeupGainNode.gain.setTargetAtTime(1.35, t, 0.02);
+                normMakeupGainNode.gain.setTargetAtTime(1.18, t, 0.02);
             } catch {
                 normCompressorNode.threshold.value = -18;
                 normCompressorNode.ratio.value = 4;
-                normMakeupGainNode.gain.value = 1.35;
+                normMakeupGainNode.gain.value = 1.18;
             }
         } else {
             try {
@@ -178,7 +187,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) { return null; }
         try {
-            eqAudioContext = new AudioCtx();
+            try {
+                eqAudioContext = new AudioCtx({ latencyHint: 'playback' });
+            } catch {
+                eqAudioContext = new AudioCtx();
+            }
             eqPreampNode = eqAudioContext.createGain();
             const totalPreampDb = (state.eqEnabled ? state.eqPreamp : 0) + (state.autoEqEnabled && state.autoEqFilters.length ? state.autoEqPreamp : 0);
             eqPreampNode.gain.value = Math.pow(10, totalPreampDb / 20);
@@ -192,6 +205,12 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             normCompressorNode = eqAudioContext.createDynamicsCompressor();
             normMakeupGainNode = eqAudioContext.createGain();
+            safetyLimiterNode = eqAudioContext.createDynamicsCompressor();
+            safetyLimiterNode.threshold.value = -1.0;
+            safetyLimiterNode.knee.value = 3.0;
+            safetyLimiterNode.ratio.value = 12.0;
+            safetyLimiterNode.attack.value = 0.002;
+            safetyLimiterNode.release.value = 0.08;
             eqAnalyser = eqAudioContext.createAnalyser();
             eqAnalyser.fftSize = 256;
             masterGainNode = eqAudioContext.createGain();
@@ -199,12 +218,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const currentMuted = Boolean(state.userMuted !== undefined ? state.userMuted : (el.audio ? el.audio.muted : false));
             masterGainNode.gain.value = currentMuted ? 0 : currentVol;
 
-            // Chain: source -> preamp -> 16-band filters -> [autoEq filters] -> normCompressor -> normMakeupGain -> analyser -> masterGainNode -> destination
+            // Chain: source -> preamp -> 16-band filters -> [autoEq filters] -> normCompressor -> normMakeupGain -> safetyLimiter -> analyser -> masterGainNode -> destination
             let last = eqPreampNode;
             eqFilters.forEach(f => { last.connect(f); last = f; });
             eqFilterTail = last;
             normCompressorNode.connect(normMakeupGainNode);
-            normMakeupGainNode.connect(eqAnalyser);
+            normMakeupGainNode.connect(safetyLimiterNode);
+            safetyLimiterNode.connect(eqAnalyser);
             eqAnalyser.connect(masterGainNode);
             masterGainNode.connect(eqAudioContext.destination);
             applyNormalizationState();
@@ -620,13 +640,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Ensure crossOrigin for Web Audio (required for MediaElementSource)
     if (el.audio) el.audio.crossOrigin = 'anonymous';
-    // Resume Web Audio context on play (autoplay policy) and ensure source is attached
+    // Resume Web Audio context on play only when EQ/Normalization/AutoEQ is active (otherwise keep native <audio> playback)
     el.audio?.addEventListener('play', () => {
-        initAudioGraph();
+        if (isEqProcessingNeeded()) initAudioGraph();
+        else resumeEqContext();
     });
 
     const unlockAudioGraph = () => {
-        initAudioGraph();
+        if (isEqProcessingNeeded()) initAudioGraph();
+        else resumeEqContext();
         document.removeEventListener('pointerdown', unlockAudioGraph);
         document.removeEventListener('keydown', unlockAudioGraph);
     };
