@@ -97,7 +97,7 @@ try {
 
     await selectSong(3);
     await page.locator('#eq-btn').click();
-    await page.locator('#eq-popover .eq-toggle-slider').click();
+    await page.locator('#eq-enable-toggle + .eq-toggle-slider').click();
     assert.equal(await page.locator('#eq-enable-toggle').isChecked(), true);
     await page.locator('#eq-preset-select').selectOption({ label: 'Rock' });
     await page.locator('#eq-btn').click();
