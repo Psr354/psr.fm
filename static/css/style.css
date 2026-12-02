@@ -688,6 +688,21 @@ button { touch-action: manipulation; }
     overflow-x: hidden;
     padding: 4px 8px 4px 2px;
     min-height: 0;
+    scrollbar-width: none;
+    scrollbar-color: transparent transparent;
+    -ms-overflow-style: none;
+}
+
+.lyrics-body::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    background: transparent;
+}
+
+.lyrics-body::-webkit-scrollbar-track,
+.lyrics-body::-webkit-scrollbar-thumb {
+    background: transparent;
+    border: none;
 }
 
 .lyrics-empty {
