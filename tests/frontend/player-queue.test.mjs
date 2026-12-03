@@ -10,9 +10,13 @@ const state = { currentPlaylistSongs: songs, currentPlaylistId: 1, currentSongIn
     repeatMode: 0, isShuffle: false, shuffleOrder: [], playQueue: [], playbackHistory: [], shouldBePlaying: true,
     currentSongMeta: songs[0], currentPlayingSongId: '1' };
 let audioSeekPos = null;
+let flushedListenLog = 0;
 const audioObj = { currentTime: 0, pause() { state.shouldBePlaying = false; } };
 const context = vm.createContext({ state, el: { audio: audioObj },
     updateQueueUI() {}, updatePlayPauseIcon() {}, showToast() {},
+    flushListenLog() { flushedListenLog += 1; },
+    resumeCurrentSong() {},
+    savePlaybackState() {},
     seekAudio(pos) { audioSeekPos = pos; audioObj.currentTime = pos; },
     playSong(list, index) {
         state.currentSongIndex = index;
@@ -22,6 +26,8 @@ const context = vm.createContext({ state, el: { audio: audioObj },
         context.buildQueue();
     },
     playLibrarySong(song) {
+        state.currentPlaylistSongs = [song];
+        state.currentSongIndex = 0;
         state.currentSongMeta = song;
         state.currentPlayingSongId = String(song.id);
         played.push(song.id);
@@ -157,5 +163,57 @@ assert.deepEqual(Array.from(state.playbackHistory, s => s.id), [], 'History is n
 context.playNext(false);
 assert.equal(state.currentSongMeta.id, 3, 'Subsequent playNext plays song 3 from queue');
 assert.deepEqual(Array.from(state.playQueue, s => s.id), [2], 'Queue has song 2 remaining');
+
+// Manual Next at last song in Sequential + Repeat Off wraps instead of pausing
+state.isShuffle = false;
+state.repeatMode = 0;
+state.playQueue = [];
+state.currentPlaylistSongs = songs;
+state.currentSongIndex = 2;
+state.currentSongMeta = songs[2];
+state.currentPlayingSongId = '3';
+state.shouldBePlaying = true;
+played.length = 0;
+context.playNext(false);
+assert.equal(played.at(-1), 1, 'Manual Next at end of playlist wraps even with Repeat Off');
+assert.equal(state.shouldBePlaying, true, 'Manual Next does not pause playback');
+
+// Repeat One flushes listen log before resetting session
+flushedListenLog = 0;
+state.repeatMode = 2;
+state.shouldBePlaying = true;
+context.playNext(true);
+assert.equal(flushedListenLog, 1, 'Repeat One flushes listen log when song ends');
+
+// Shuffle new cycle avoids repeating the just-finished song when length > 1
+state.isShuffle = true;
+state.repeatMode = 1;
+state.playQueue = [];
+for (let i = 0; i < 20; i++) {
+    state.currentSongIndex = 0;
+    state.currentSongMeta = songs[0];
+    state.currentPlayingSongId = '1';
+    state.playQueue = [];
+    played.length = 0;
+    context.playNext(true);
+    assert.notEqual(played[0], 1, 'Shuffle new cycle must not immediately repeat the same song');
+}
+
+// Truncated shuffleOrder (e.g. from 80-item sync) is rebuilt to cover full playlist
+state.shuffleOrder = [{ id: 1 }, { id: 2 }];
+state.shuffleKey = 1;
+state.currentSongIndex = 0;
+state.currentSongMeta = songs[0];
+context.buildQueue();
+assert.equal(state.shuffleOrder.length, 3, 'Truncated shuffleOrder is rebuilt for the full playlist');
+
+// Playing a queued library song preserves the active playlist context
+state.currentPlaylistSongs = songs;
+state.currentPlaylistId = 1;
+state.playQueue = [{ id: 2 }];
+context.playQueuedSong({ id: 99, title: 'Library Track' });
+assert.equal(state.currentPlaylistSongs.length, 3, 'Queued library song preserves playlist songs');
+assert.equal(state.currentPlaylistId, 1, 'Queued library song preserves playlist ID');
+assert.deepEqual(Array.from(state.playQueue, s => s.id), [2], 'Queued library song preserves remaining queue');
 
 console.log('Queue checks passed: repeat off/all, mid-playlist starts, manual queue, shuffle next & prev queue order.');

@@ -46,7 +46,12 @@ window.createQueueModule = function createQueueModule(app) {
                 return;
             }
             const hasCurrent = state.shuffleOrder?.some(s => s.id === currentSong.id);
-            if (!state.shuffleOrder?.length || state.shuffleKey !== state.currentPlaylistId || !hasCurrent) {
+            if (
+                !state.shuffleOrder?.length
+                || state.shuffleOrder.length !== state.currentPlaylistSongs.length
+                || state.shuffleKey !== state.currentPlaylistId
+                || !hasCurrent
+            ) {
                 rebuildShuffleOrder();
             }
             const pos = state.shuffleOrder.findIndex(s => s.id === currentSong.id);
@@ -128,9 +133,18 @@ window.createQueueModule = function createQueueModule(app) {
 
     function playQueuedSong(song) {
         const remainingQueue = state.playQueue.slice();
-        const playlistIndex = state.currentPlaylistSongs.findIndex(item => item.id === song.id);
-        if (playlistIndex !== -1) playSong(state.currentPlaylistSongs, playlistIndex);
-        else playLibrarySong(song);
+        const prevPlaylistSongs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
+        const prevPlaylistId = state.currentPlaylistId;
+        const playlistIndex = prevPlaylistSongs.findIndex(item => item.id === song.id);
+        if (playlistIndex !== -1) {
+            playSong(prevPlaylistSongs, playlistIndex);
+        } else {
+            playLibrarySong(song);
+            if (prevPlaylistSongs.length > 0) {
+                state.currentPlaylistSongs = prevPlaylistSongs;
+                state.currentPlaylistId = prevPlaylistId;
+            }
+        }
         state.playQueue = remainingQueue;
         updateQueueUI();
     }

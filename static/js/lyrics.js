@@ -1394,6 +1394,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (bodyStyle) {
             bodyStyle.removeProperty('--lyrics-panel-navbar-bg');
             bodyStyle.removeProperty('--lyrics-panel-navbar-accent');
+            bodyStyle.removeProperty('--lyrics-panel-navbar-accent-rgb');
             bodyStyle.removeProperty('--lyrics-panel-navbar-border');
             bodyStyle.removeProperty('--lyrics-panel-navbar-text');
         }
@@ -1413,7 +1414,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     const bgEnd = vars['--lyrics-panel-bg-end'] || normalizeLyricsHex(custom.bg);
                     if (bgEnd) bodyStyle.setProperty('--lyrics-panel-navbar-bg', bgEnd);
                     if (vars['--lyrics-panel-accent']) bodyStyle.setProperty('--lyrics-panel-navbar-accent', vars['--lyrics-panel-accent']);
-                    if (vars['--lyrics-panel-accent-rgb']) bodyStyle.setProperty('--lyrics-panel-navbar-border', `rgba(${vars['--lyrics-panel-accent-rgb']}, 0.25)`);
+                    if (vars['--lyrics-panel-accent-rgb']) {
+                        bodyStyle.setProperty('--lyrics-panel-navbar-accent-rgb', vars['--lyrics-panel-accent-rgb']);
+                        bodyStyle.setProperty('--lyrics-panel-navbar-border', `rgba(${vars['--lyrics-panel-accent-rgb']}, 0.25)`);
+                    }
                     if (vars['--lyrics-panel-text']) bodyStyle.setProperty('--lyrics-panel-navbar-text', vars['--lyrics-panel-text']);
                 }
             }

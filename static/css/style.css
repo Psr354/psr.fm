@@ -1138,8 +1138,16 @@ button { touch-action: manipulation; }
     }
 
     body.lyrics-panel-open.lyrics-focus-open .player-bar .control-btn.active,
-    body.lyrics-panel-open.lyrics-focus-open .player-bar .volume-btn.active {
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .control-btn.active i,
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .volume-btn.active,
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .volume-btn.active i,
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .volume-control .control-btn.active i,
+    body.lyrics-panel-open.lyrics-focus-open .player-bar #lyrics-btn:hover {
         color: var(--lyrics-panel-navbar-accent, var(--accent-color));
+    }
+
+    body.lyrics-panel-open.lyrics-focus-open .player-bar .volume-btn.active {
+        background: rgba(var(--lyrics-panel-navbar-accent-rgb, var(--accent-rgb)), 0.14);
     }
 
     body.lyrics-panel-open.lyrics-focus-open .player-bar .play-btn {

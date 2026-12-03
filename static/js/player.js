@@ -796,6 +796,7 @@ window.createPlayerModule = function createPlayerModule(app) {
         }
         try { if (el.audio) el.audio.playbackRate = 1.0; } catch (_) {}
         if (state.repeatMode === 2 && isFromSongEnded) {
+            flushListenLog();
             state.playbackRequestId += 1;
             state.playEventLogged = false;
             state.pendingPlaySeconds = 0;
@@ -833,12 +834,16 @@ window.createPlayerModule = function createPlayerModule(app) {
             }
             // Repeat All or manual Next click: start a fresh shuffle so the next loop has a new order.
             state.shuffleOrder = [];
-            playSong(state.currentPlaylistSongs, Math.floor(Math.random() * state.currentPlaylistSongs.length));
+            let nextShuffleIndex = Math.floor(Math.random() * state.currentPlaylistSongs.length);
+            if (state.currentPlaylistSongs.length > 1 && nextShuffleIndex === state.currentSongIndex) {
+                nextShuffleIndex = (nextShuffleIndex + 1 + Math.floor(Math.random() * (state.currentPlaylistSongs.length - 1))) % state.currentPlaylistSongs.length;
+            }
+            playSong(state.currentPlaylistSongs, nextShuffleIndex);
             return;
         }
 
         let nextIndex = (state.currentSongIndex + 1) % state.currentPlaylistSongs.length;
-        if (nextIndex === 0 && state.repeatMode === 0 && state.currentSongIndex === state.currentPlaylistSongs.length - 1) {
+        if (nextIndex === 0 && state.repeatMode === 0 && isFromSongEnded && state.currentSongIndex === state.currentPlaylistSongs.length - 1) {
             state.shouldBePlaying = false;
             el.audio.pause();
             updatePlayPauseIcon(false);
