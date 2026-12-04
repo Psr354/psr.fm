@@ -325,6 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!state.currentLyricsSongId) {
+            if (el.lyricsBody) delete el.lyricsBody.dataset.renderedSongId;
             el.lyricsTitle.textContent = 'Select a song';
             el.lyricsSubtitle.textContent = 'Cached lyrics will appear here.';
             el.lyricsBody.innerHTML = `
@@ -344,6 +345,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return `<button type="button" class="lyric-line" data-index="${index}" data-timestamp="${line.timestamp}">${renderLyricWords(line.text, timedWords)}</button>`;
             }).join('');
             el.lyricsBody.innerHTML = `<div class="lyrics-lines">${html}</div>`;
+            el.lyricsBody.dataset.renderedSongId = String(state.currentLyricsSongId);
             el.lyricsBody.querySelectorAll('.lyric-line').forEach((lineBtn) => {
                 lineBtn.addEventListener('click', () => {
                     const timestamp = Number.parseFloat(lineBtn.dataset.timestamp || '0');
@@ -359,6 +361,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (hasPlain) {
             el.lyricsBody.innerHTML = `<div class="lyrics-plain">${escapeHtml(state.plainLyrics).replace(/\n/g, '<br>')}</div>`;
+            el.lyricsBody.dataset.renderedSongId = String(state.currentLyricsSongId);
             const firstPlainLine = state.plainLyrics.split(/\r?\n/).find((line) => line.trim())?.trim() || '';
             updatePlayerLyric(renderLyricWords(firstPlainLine), firstPlainLine);
             setLyricsStatus('Plain lyrics only.');
@@ -371,6 +374,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <p>No lyrics found for this song.</p>
             </div>
         `;
+        el.lyricsBody.dataset.renderedSongId = String(state.currentLyricsSongId);
         setLyricsStatus(state.lyricsStatusValue === 'not_found'
             ? 'Lyrics were not found. You can add them manually.'
             : 'No lyrics cached yet. Try again to fetch from LRCLIB.');
@@ -579,7 +583,10 @@ document.addEventListener('DOMContentLoaded', () => {
     async function loadLyrics(songId, forceRefresh = false) {
         if (!songId) return;
         if (String(state.currentLyricsSongId) === String(songId) && !forceRefresh) {
-            if (state.lyricsPanelOpen) renderLyricsPanel();
+            if (state.lyricsLoading) return;
+            if (state.lyricsPanelOpen && el.lyricsBody?.dataset.renderedSongId !== String(songId)) {
+                renderLyricsPanel();
+            }
             updateSyncedLyrics(true);
             return;
         }
@@ -589,6 +596,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const currentSong = resolveLyricsSong(songId);
 
         state.currentLyricsSongId = songId;
+        if (el.lyricsBody) delete el.lyricsBody.dataset.renderedSongId;
         applyLyricsPanelTheme(songId);
         state.syncedLyrics = [];
         state.wordSyncedLyrics = [];
