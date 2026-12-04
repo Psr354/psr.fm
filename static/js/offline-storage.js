@@ -6,6 +6,7 @@
     const OFFLINE_STORE = 'playlists';
     const OFFLINE_MEDIA_CACHE = 'psr354-media-v3';
     const OFFLINE_PLAYLIST_BACKUP = 'psr354-offline-playlists';
+    const MANUAL_OFFLINE_KEY = 'psr354-manual-offline';
 
     const getEl = () => window.el || {};
     const getState = () => window.state || {};
@@ -247,17 +248,43 @@
         return playlists.find((playlist) => String(playlist.id) === String(id));
     }
 
+    function isManualOfflineMode() {
+        try {
+            return localStorage.getItem(MANUAL_OFFLINE_KEY) === 'true';
+        } catch {
+            return false;
+        }
+    }
+
+    function setManualOfflineMode(enabled) {
+        try {
+            if (enabled) localStorage.setItem(MANUAL_OFFLINE_KEY, 'true');
+            else localStorage.removeItem(MANUAL_OFFLINE_KEY);
+        } catch {}
+        setOfflineMode(Boolean(enabled));
+    }
+
     function isOfflineMode() {
         const state = getState();
-        return state.offlineMode || !navigator.onLine;
+        return Boolean(state.offlineMode || isManualOfflineMode() || !navigator.onLine);
     }
 
     function setOfflineMode(enabled) {
         const state = getState();
-        state.offlineMode = enabled;
+        const effectiveOffline = Boolean(enabled || isManualOfflineMode() || !navigator.onLine);
+        state.offlineMode = effectiveOffline;
         const status = document.querySelector('.user-status');
-        if (status) status.textContent = enabled ? 'Offline' : 'Online';
-        if (enabled) {
+        if (status) {
+            status.textContent = effectiveOffline ? 'Offline' : 'Online';
+            status.classList.toggle('is-offline', effectiveOffline);
+            status.setAttribute('aria-pressed', String(effectiveOffline));
+            status.title = isManualOfflineMode()
+                ? 'Offline mode is active. Click to go online.'
+                : effectiveOffline
+                    ? 'No internet connection. Click to retry online mode.'
+                    : 'Online. Click to switch to offline mode.';
+        }
+        if (effectiveOffline) {
             const name = document.getElementById('user-name');
             if (name && name.textContent.trim() === 'Loading...') name.textContent = 'Offline Library';
         }
@@ -295,6 +322,8 @@
     window.saveOfflinePlaylist = saveOfflinePlaylist;
     window.getOfflinePlaylists = getOfflinePlaylists;
     window.getOfflinePlaylist = getOfflinePlaylist;
+    window.isManualOfflineMode = isManualOfflineMode;
+    window.setManualOfflineMode = setManualOfflineMode;
     window.isOfflineMode = isOfflineMode;
     window.setOfflineMode = setOfflineMode;
     window.updateOfflineButton = updateOfflineButton;

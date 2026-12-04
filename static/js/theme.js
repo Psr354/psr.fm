@@ -216,7 +216,8 @@
             try {
                 localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme));
             } catch {}
-            if (navigator.onLine) {
+            const offline = typeof window.isOfflineMode === 'function' ? window.isOfflineMode() : !navigator.onLine;
+            if (!offline) {
                 fetch('/api/user-settings/theme', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -226,7 +227,8 @@
         }
 
         async function syncThemeFromServer() {
-            if (!navigator.onLine) return;
+            const offline = typeof window.isOfflineMode === 'function' ? window.isOfflineMode() : !navigator.onLine;
+            if (offline) return;
             try {
                 const res = await fetch('/api/user-settings/theme');
                 if (res.ok) {

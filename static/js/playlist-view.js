@@ -314,8 +314,17 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
             };
         }
 
-        let offlinePlaylist = isOfflineMode() ? await getOfflinePlaylist(playlist.id) : null;
-        if (offlinePlaylist) {
+        if (isOfflineMode()) {
+            const offlinePlaylist = await getOfflinePlaylist(playlist.id);
+            if (!offlinePlaylist) {
+                state.currentPlaylistSongs = [];
+                state.viewedPlaylistSongs = [];
+                renderSongs([], 'playlist-songs-list', false);
+                updatePlaylistMeta();
+                updateOfflineButton();
+                showToast('This playlist has not been saved for offline listening.', 'error');
+                return;
+            }
             state.currentPlaylistSongs = offlinePlaylist.songs;
         } else {
             try {
@@ -326,7 +335,7 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
             } catch (error) {
                 console.warn('Server is unreachable; using the saved playlist instead.', error);
                 setOfflineMode(true);
-                offlinePlaylist = await getOfflinePlaylist(playlist.id);
+                const offlinePlaylist = await getOfflinePlaylist(playlist.id);
                 if (!offlinePlaylist) throw error;
                 state.currentPlaylistSongs = offlinePlaylist.songs;
             }
@@ -469,6 +478,10 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
     }
 
     async function loadDashboard() {
+        if (isOfflineMode()) {
+            renderDashboardFallback('Offline mode is active. Switch back to Online to load server stats and library.');
+            return;
+        }
         try {
             const [statsResponse, recentResponse, topSongsResponse, topDurationResponse] = await Promise.all([
                 fetchWithTimeout('/api/dashboard'),

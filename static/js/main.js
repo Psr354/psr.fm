@@ -304,9 +304,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 isMuted: Boolean(isMuted),
                 deviceId: state.deviceId
             };
+            if (isOfflineMode()) return;
             if (liveSocket && liveSocket.connected) {
                 liveSocket.emit('volume_sync', payload);
-            } else if (navigator.onLine) {
+            } else {
                 try {
                     fetch('/api/playback-state', {
                         method: 'POST',
@@ -357,7 +358,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function connectRealtime() {
-        if (!navigator.onLine) return;
+        if (isOfflineMode()) return;
+        if (!clockSyncInterval) {
+            clockSyncInterval = setInterval(() => {
+                if (liveSocket && liveSocket.connected) {
+                    calibrateServerClock(liveSocket);
+                }
+            }, 30000);
+        }
         if (liveSocket) {
             if (liveSocket.connected) return;
             // Jika sudah ada instance socket tapi tidak connected dan tidak aktif mencoba reconnect, coba panggil connect()
@@ -383,13 +391,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     console.log('[Socket] Connected successfully. Socket ID:', liveSocket.id);
                     calibrateServerClock(liveSocket);
                 });
-                if (!clockSyncInterval) {
-                    clockSyncInterval = setInterval(() => {
-                        if (liveSocket && liveSocket.connected) {
-                            calibrateServerClock(liveSocket);
-                        }
-                    }, 30000);
-                }
                 liveSocket.on('disconnect', (reason) => {
                     console.warn('[Socket] Disconnected:', reason);
                     if (reason === 'io server disconnect') {
@@ -428,6 +429,16 @@ document.addEventListener('DOMContentLoaded', () => {
             document.head.appendChild(cdnScript);
         };
         document.head.appendChild(script);
+    }
+
+    function disconnectRealtime() {
+        if (clockSyncInterval) {
+            clearInterval(clockSyncInterval);
+            clockSyncInterval = null;
+        }
+        if (liveSocket) {
+            try { liveSocket.disconnect(); } catch (_) {}
+        }
     }
 
     // ==========================================
@@ -517,6 +528,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     // OFFLINE STORAGE & PWA CACHE (MODULARIZED)
     // ==========================================
+    function isManualOfflineMode() {
+        return typeof window.isManualOfflineMode === 'function' ? window.isManualOfflineMode() : false;
+    }
+    function setManualOfflineMode(enabled) {
+        if (typeof window.setManualOfflineMode === 'function') window.setManualOfflineMode(enabled);
+        else setOfflineMode(enabled);
+    }
     function isOfflineMode() {
         return window.isOfflineMode ? window.isOfflineMode() : (state.offlineMode || !navigator.onLine);
     }
@@ -1564,35 +1582,83 @@ document.addEventListener('DOMContentLoaded', () => {
         }).catch((error) => console.warn('Offline support could not be registered:', error));
     }
 
+    setOfflineMode(isManualOfflineMode() || !navigator.onLine);
     connectRealtime();
+
+    async function enterOfflineView(fallbackMessage = 'Offline mode is active. Click Offline to return online.') {
+        disconnectRealtime();
+        updateOfflineButton();
+        renderDashboardFallback(fallbackMessage);
+        try {
+            const offlinePlaylists = await getOfflinePlaylists();
+            await loadPlaylists();
+            const currentSaved = state.currentPlaylistId
+                ? offlinePlaylists.find((p) => String(p.id) === String(state.currentPlaylistId))
+                : null;
+            if (currentSaved) {
+                await openPlaylist(currentSaved);
+            } else if (offlinePlaylists.length) {
+                await openPlaylist(offlinePlaylists[0]);
+            } else {
+                showToast('You are offline and no playlist is saved on this device.', 'error');
+            }
+        } catch (error) {
+            console.error('Could not switch to offline mode:', error);
+        }
+    }
+
+    function returnToOnlineMode() {
+        setManualOfflineMode(false);
+        if (!navigator.onLine) {
+            setOfflineMode(true);
+            showToast('No internet connection. Staying in offline mode.', 'error');
+            return false;
+        }
+        setOfflineMode(false);
+        connectRealtime();
+        listeningSync.flush();
+        navigator.serviceWorker?.controller?.postMessage({ type: 'CACHE_APP_SHELL' });
+        loadPlaylists();
+        loadDashboard();
+        updateOfflineButton();
+        return true;
+    }
+
+    async function toggleOfflineMode() {
+        if (isOfflineMode()) {
+            const backOnline = returnToOnlineMode();
+            if (backOnline) showToast('Switched to online mode.');
+            return;
+        }
+        setManualOfflineMode(true);
+        await enterOfflineView('Offline mode is active. Click Offline to return online.');
+        showToast('Switched to offline mode.');
+    }
+
+    document.getElementById('offline-mode-toggle')?.addEventListener('click', () => {
+        toggleOfflineMode();
+    });
 
     window.addEventListener('offline', () => {
         setOfflineMode(true);
-        getOfflinePlaylists().then((offlinePlaylists) => {
-            loadPlaylists();
-            if (offlinePlaylists.length) openPlaylist(offlinePlaylists[0]);
-            else showToast('You are offline and no playlist is saved on this device.', 'error');
-        }).catch((error) => console.error('Could not switch to offline mode:', error));
+        enterOfflineView('No offline playlists have been saved on this device yet. Connect to the server, open a playlist, and use Save Offline first.');
     });
 
     window.addEventListener('online', () => {
-        setOfflineMode(false);
-        connectRealtime();
-        navigator.serviceWorker?.controller?.postMessage({ type: 'CACHE_APP_SHELL' });
+        if (isManualOfflineMode()) {
+            setOfflineMode(true);
+            return;
+        }
+        returnToOnlineMode();
     });
 
-    if (navigator.onLine) {
+    if (!isOfflineMode()) {
         loadPlaylists().then((playlists) => {
             if (state.offlineMode && playlists.length) openPlaylist(playlists[0]);
         });
         loadDashboard();
     } else {
-        renderDashboardFallback('No offline playlists have been saved on this device yet. Connect to the server, open a playlist, and use Save Offline first.');
-        loadPlaylists().then(async () => {
-            const offlinePlaylists = await getOfflinePlaylists();
-            if (offlinePlaylists.length) openPlaylist(offlinePlaylists[0]);
-            else showToast('No playlists have been saved for offline listening yet.', 'error');
-        }).catch((error) => console.error('Could not load offline playlists:', error));
+        enterOfflineView('No offline playlists have been saved on this device yet. Connect to the server, open a playlist, and use Save Offline first.');
     }
     renderEmptyState(document.getElementById('search-results'), {
         icon: 'fa-search',

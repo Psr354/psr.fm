@@ -96,7 +96,10 @@ window.PsrListeningSync = class PsrListeningSync {
     }
 
     async flush() {
-        if (this.running || navigator.onLine === false) return;
+        const offline = typeof window !== 'undefined' && typeof window.isOfflineMode === 'function'
+            ? window.isOfflineMode()
+            : (typeof navigator !== 'undefined' && navigator.onLine === false);
+        if (this.running || offline) return;
         this.running = true;
         this.dirty = false;
         let retry = false;

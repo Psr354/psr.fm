@@ -156,7 +156,7 @@ window.createPlaybackSyncModule = function createPlaybackSyncModule(app) {
     }
 
     function syncPlaybackToServer(payload, immediate = false) {
-        if (!payload || !navigator.onLine) return;
+        if (!payload || app.isOfflineMode()) return;
         if (!state.isPrimarySyncLeader) {
             if (serverSyncTimer) {
                 clearTimeout(serverSyncTimer);
@@ -560,7 +560,7 @@ window.createPlaybackSyncModule = function createPlaybackSyncModule(app) {
     }
 
     async function syncPlaybackStateFromServer() {
-        if (!navigator.onLine) return;
+        if (app.isOfflineMode()) return;
         try {
             const t0 = Date.now();
             const res = await fetch('/api/playback-state');

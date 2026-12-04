@@ -1200,7 +1200,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let lyricsPanelSyncTimer = null;
     function pushLyricsPanelOverridesToServer(payload = buildLyricsPanelOverridesPayload()) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        const offline = typeof isOfflineMode === 'function'
+            ? isOfflineMode()
+            : (typeof window !== 'undefined' && typeof window.isOfflineMode === 'function'
+                ? window.isOfflineMode()
+                : (typeof navigator !== 'undefined' && !navigator.onLine));
+        if (offline) return;
         if (typeof fetch !== 'function') return;
         fetch('/api/user-settings/lyrics-panel', {
             method: 'POST',
@@ -1239,7 +1244,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function syncLyricsPanelOverridesFromServer() {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        const offline = typeof isOfflineMode === 'function'
+            ? isOfflineMode()
+            : (typeof window !== 'undefined' && typeof window.isOfflineMode === 'function'
+                ? window.isOfflineMode()
+                : (typeof navigator !== 'undefined' && !navigator.onLine));
+        if (offline) return;
         if (typeof fetch !== 'function') return;
         try {
             const res = await fetch('/api/user-settings/lyrics-panel');
