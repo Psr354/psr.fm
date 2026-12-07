@@ -353,7 +353,8 @@ class DownloadAndLibraryTests(PsrFmTestCase):
             def extract_info(self, url, download=False):
                 return {'title': 'Song A', 'uploader': 'Artist A', 'duration': 120, 'thumbnail': '', 'webpage_url': url}
             def download(self, urls):
-                target = f"{self.opts['outtmpl']}.mp3"
+                base_outtmpl = self.opts['outtmpl'].replace('.%(ext)s', '')
+                target = f"{base_outtmpl}.mp3"
                 with open(target, 'wb') as handle:
                     handle.write(b'ID3fake-audio')
 

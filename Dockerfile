@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
-# Install ffmpeg for yt-dlp audio conversion and gosu for safe privilege drop
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg gosu && rm -rf /var/lib/apt/lists/*
+# Install ffmpeg for yt-dlp audio extraction, nodejs for YouTube JS challenges, and gosu for safe privilege drop
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg gosu nodejs && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user and group
 RUN groupadd -g 1000 appuser && \

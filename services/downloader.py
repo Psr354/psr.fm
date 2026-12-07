@@ -103,10 +103,9 @@ YTDLP_NETWORK_OPTIONS = {
     'socket_timeout': 30,
     'retries': 3,
     'fragment_retries': 3,
-    'extractor_args': {
-        'youtube': {
-            'player_client': ['android', 'web'],
-        },
+    'js_runtimes': {
+        'deno': {},
+        'node': {},
     },
 }
 
@@ -655,6 +654,22 @@ def _reuse_existing_song_by_source_id(db_path, library_dir, user_id, source_id, 
         conn.close()
 
 
+def _find_downloaded_audio_file(library_dir, file_uuid):
+    """Return the extracted audio filename for file_uuid, preferring native browser-friendly formats."""
+    prefix = f"{file_uuid}."
+    candidates = [
+        name for name in os.listdir(library_dir)
+        if name.startswith(prefix) and not name.endswith(('.part', '.ytdl', '.temp'))
+    ]
+    if not candidates:
+        return None
+    for ext in ('.m4a', '.opus', '.mp3', '.ogg', '.aac', '.flac', '.wav', '.webm'):
+        expected = f"{file_uuid}{ext}"
+        if expected in candidates:
+            return expected
+    return sorted(candidates)[0]
+
+
 def process_download(task, db_path, download_dir, album_art_dir):
     url = task['url']
     playlist_ids = task['playlist_ids']
@@ -759,9 +774,9 @@ def process_download(task, db_path, download_dir, album_art_dir):
         duration_seconds = reused_audio['duration_seconds'] or int(duration or 0)
     else:
         ydl_opts_download = build_ytdlp_options({
-            'format': 'bestaudio/best',
-            'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '192'}],
-            'outtmpl': os.path.join(library_dir, file_uuid),
+            'format': 'bestaudio[ext=m4a]/bestaudio/best',
+            'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'best'}],
+            'outtmpl': os.path.join(library_dir, f"{file_uuid}.%(ext)s"),
             'quiet': True,
             'no_warnings': True,
             'progress_hooks': [progress_hook],
@@ -770,8 +785,8 @@ def process_download(task, db_path, download_dir, album_art_dir):
         with yt_dlp.YoutubeDL(ydl_opts_download) as ydl:
             ydl.download([download_url])
 
-        expected_file = f"{file_uuid}.mp3"
-        if not os.path.exists(os.path.join(library_dir, expected_file)):
+        expected_file = _find_downloaded_audio_file(library_dir, file_uuid)
+        if not expected_file or not os.path.exists(os.path.join(library_dir, expected_file)):
             raise Exception("Audio missing")
 
         duration_seconds = extract_duration(os.path.join(library_dir, expected_file))

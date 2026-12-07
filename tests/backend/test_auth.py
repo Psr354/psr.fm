@@ -220,7 +220,8 @@ class AuthTests(PsrFmTestCase):
             def extract_info(self, url, download=False):
                 return {'title': 'No Thumb', 'uploader': 'Artist', 'duration': 60, 'thumbnail': 'https://example.com/thumb.jpg', 'webpage_url': url}
             def download(self, urls):
-                with open(f"{self.opts['outtmpl']}.mp3", 'wb') as handle:
+                base_outtmpl = self.opts['outtmpl'].replace('.%(ext)s', '')
+                with open(f"{base_outtmpl}.mp3", 'wb') as handle:
                     handle.write(b'ID3fake-audio')
 
         class FailedThumbResp:

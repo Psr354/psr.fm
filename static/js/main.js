@@ -515,11 +515,10 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.removeChild(a);
     }
 
-    function triggerLibraryDownload(songId, title, artist) {
-        const safe = (v) => String(v || '').replace(/[\\/:*?"<>|]/g, '-').trim() || 'Unknown';
+    function triggerLibraryDownload(songId) {
         const a = document.createElement('a');
         a.href = `/api/library-songs/${songId}/download`;
-        a.download = `${safe(title)} - ${safe(artist)}.mp3`;
+        a.download = '';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
