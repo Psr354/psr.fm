@@ -456,6 +456,79 @@ class AuthTests(PsrFmTestCase):
         other_resp = client_b.get(f'/static/album_art/{cover_name}')
         self.assertEqual(other_resp.status_code, 404)
 
+    def test_last_login_at_recorded_on_setup_and_login(self):
+        client_admin = self.app_module.app.test_client()
+        setup_res = client_admin.post('/api/setup', headers={'X-CSRF-Token': self._csrf_token(client_admin)}, json={
+            'username': 'admin', 'password': 'secret123'
+        })
+        self.assertEqual(setup_res.status_code, 200)
+        csrf_admin = self._csrf_token_from_response(setup_res)
+
+        create_res = client_admin.post('/api/users', headers={'X-CSRF-Token': csrf_admin}, json={
+            'username': 'listener', 'password': 'password123'
+        })
+        self.assertEqual(create_res.status_code, 201)
+
+        users_before = client_admin.get('/api/admin/users').get_json()
+        by_name_before = {u['username']: u for u in users_before}
+        self.assertIsNotNone(by_name_before['admin']['last_login_at'])
+        self.assertIsNone(by_name_before['listener']['last_login_at'])
+
+        # Failed login must not record last_login_at
+        client_user = self.app_module.app.test_client()
+        bad_login = client_user.post('/api/login', headers={'X-CSRF-Token': self._csrf_token(client_user)}, json={
+            'username': 'listener', 'password': 'wrongpassword'
+        })
+        self.assertEqual(bad_login.status_code, 401)
+        users_after_bad = {u['username']: u for u in client_admin.get('/api/admin/users').get_json()}
+        self.assertIsNone(users_after_bad['listener']['last_login_at'])
+
+        # Successful login records last_login_at and last_active_at
+        ok_login = client_user.post('/api/login', headers={'X-CSRF-Token': self._csrf_token(client_user)}, json={
+            'username': 'listener', 'password': 'password123'
+        })
+        self.assertEqual(ok_login.status_code, 200)
+        users_after_ok = {u['username']: u for u in client_admin.get('/api/admin/users').get_json()}
+        self.assertIsNotNone(users_after_ok['listener']['last_login_at'])
+        self.assertIsNotNone(users_after_ok['listener']['last_active_at'])
+
+    def test_last_active_at_updates_on_request_and_is_throttled(self):
+        from services import database as db_mod
+
+        client_admin = self.app_module.app.test_client()
+        setup_res = client_admin.post('/api/setup', headers={'X-CSRF-Token': self._csrf_token(client_admin)}, json={
+            'username': 'admin', 'password': 'secret123'
+        })
+        self.assertEqual(setup_res.status_code, 200)
+
+        # Clear last_active_at and throttle cache to simulate an older session returning
+        conn = db_mod.get_db_connection(self.app_module.DATABASE_PATH)
+        try:
+            conn.execute('UPDATE users SET last_active_at = NULL WHERE username = ?', ('admin',))
+            conn.commit()
+        finally:
+            conn.close()
+        with db_mod._last_active_lock:
+            db_mod._last_active_cache.clear()
+
+        # First authenticated request without re-logging in updates last_active_at
+        me_res = client_admin.get('/api/me')
+        self.assertEqual(me_res.status_code, 200)
+        users = {u['username']: u for u in client_admin.get('/api/admin/users').get_json()}
+        self.assertIsNotNone(users['admin']['last_active_at'])
+
+        # Immediate second request is throttled (does not write to DB again)
+        conn = db_mod.get_db_connection(self.app_module.DATABASE_PATH)
+        try:
+            conn.execute('UPDATE users SET last_active_at = ? WHERE username = ?', ('2020-01-01 00:00:00', 'admin'))
+            conn.commit()
+        finally:
+            conn.close()
+
+        self.assertEqual(client_admin.get('/api/me').status_code, 200)
+        users_throttled = {u['username']: u for u in client_admin.get('/api/admin/users').get_json()}
+        self.assertEqual(users_throttled['admin']['last_active_at'], '2020-01-01 00:00:00')
+
 
 if __name__ == '__main__':
     unittest.main()

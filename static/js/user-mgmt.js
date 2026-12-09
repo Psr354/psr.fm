@@ -32,15 +32,25 @@ function getAvatarColor(username) {
     return colors[hash % colors.length];
 }
 
+function parseUtcDate(dateStr) {
+    if (!dateStr) return null;
+    const normalized = String(dateStr).trim();
+    // SQLite CURRENT_TIMESTAMP format: "YYYY-MM-DD HH:MM:SS" (UTC)
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(normalized)) {
+        return new Date(normalized.replace(' ', 'T') + 'Z');
+    }
+    return new Date(normalized);
+}
+
 // Format date
 function formatDate(dateStr) {
-    if (!dateStr) return '-';
-    const date = new Date(dateStr);
+    const date = parseUtcDate(dateStr);
+    if (!date || Number.isNaN(date.getTime())) return '-';
     const now = new Date();
     const diff = now - date;
     const days = Math.floor(diff / (1000 * 60 * 60 * 24));
     
-    if (days === 0) return 'Today';
+    if (days <= 0) return 'Today';
     if (days === 1) return 'Yesterday';
     if (days < 7) return `${days} days ago`;
     if (days < 30) return `${Math.floor(days / 7)} weeks ago`;
@@ -48,12 +58,24 @@ function formatDate(dateStr) {
     return `${Math.floor(days / 365)} years ago`;
 }
 
+function formatLastLogin(dateStr) {
+    const date = parseUtcDate(dateStr);
+    if (!date || Number.isNaN(date.getTime())) return 'Never';
+    const diffMs = Math.max(0, Date.now() - date.getTime());
+    const minutes = Math.floor(diffMs / 60000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return formatDate(dateStr);
+}
+
 async function loadUsers() {
     if (!el.usersTableBody) return;
     
     el.usersTableBody.innerHTML = `
         <tr>
-            <td colspan="6">
+            <td colspan="8">
                 <div class="users-loading">
                     <i class="fas fa-spinner fa-spin"></i>
                     <span>Loading users...</span>
@@ -75,7 +97,7 @@ async function loadUsers() {
     } catch (err) {
         el.usersTableBody.innerHTML = `
             <tr>
-                <td colspan="6">
+                <td colspan="8">
                     <div class="users-empty">
                         <i class="fas fa-exclamation-circle"></i>
                         <h4>Failed to load users</h4>
@@ -114,7 +136,7 @@ function renderUsers(users, currentUser) {
     if (filtered.length === 0) {
         el.usersTableBody.innerHTML = `
             <tr>
-                <td colspan="6">
+                <td colspan="8">
                     <div class="users-empty">
                         <i class="fas fa-search"></i>
                         <h4>No users found</h4>
@@ -169,6 +191,12 @@ function renderUsers(users, currentUser) {
                 </td>
                 <td>
                     <span class="date-cell">${formatDate(user.created_at)}</span>
+                </td>
+                <td>
+                    <span class="date-cell" title="${escapeHtml(user.last_login_at || 'Never')}">${formatLastLogin(user.last_login_at)}</span>
+                </td>
+                <td>
+                    <span class="date-cell" title="${escapeHtml(user.last_active_at || 'Never')}">${formatLastLogin(user.last_active_at)}</span>
                 </td>
                 <td>
                     <div class="action-buttons">

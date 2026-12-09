@@ -1,10 +1,16 @@
 import logging
 import secrets
 import sqlite3
+import time
+from threading import Lock
 from urllib.parse import parse_qs, urlparse
 from werkzeug.security import generate_password_hash
 
 logger = logging.getLogger(__name__)
+
+LAST_ACTIVE_THROTTLE_SECONDS = 300
+_last_active_lock = Lock()
+_last_active_cache = {}
 
 
 def extract_youtube_video_id(url):
@@ -69,6 +75,8 @@ def _init_users_and_sessions_tables(cursor):
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
             session_token TEXT NOT NULL DEFAULT '',
+            last_login_at TIMESTAMP,
+            last_active_at TIMESTAMP,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
@@ -81,6 +89,12 @@ def _init_users_and_sessions_tables(cursor):
 
     if 'session_token' not in user_cols:
         cursor.execute("ALTER TABLE users ADD COLUMN session_token TEXT DEFAULT ''")
+
+    if 'last_login_at' not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP")
+
+    if 'last_active_at' not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN last_active_at TIMESTAMP")
 
     cursor.execute("SELECT id FROM users WHERE session_token IS NULL OR session_token = ''")
     for row in cursor.fetchall():
@@ -766,6 +780,8 @@ def get_all_users(database_path):
                 u.username, 
                 u.role,
                 u.created_at,
+                u.last_login_at,
+                u.last_active_at,
                 (SELECT COUNT(*) FROM playlists p WHERE p.user_id = u.id) as playlist_count,
                 (SELECT COUNT(*) FROM songs s WHERE s.user_id = u.id) as song_count
             FROM users u
@@ -818,6 +834,8 @@ def delete_user_cascade(database_path, user_id):
             conn.rollback()
             return 'not_found'
         conn.commit()
+        with _last_active_lock:
+            _last_active_cache.pop((database_path, user_id), None)
         return 'deleted'
     except Exception as e:
         conn.rollback()
@@ -827,7 +845,7 @@ def delete_user_cascade(database_path, user_id):
         conn.close()
 
 
-def create_user_session(database_path, user_id):
+def create_user_session(database_path, user_id, record_login=False):
     """Create a per-device session token for server-side logout revocation."""
     token = secrets.token_hex(24)
     conn = get_db_connection(database_path)
@@ -836,7 +854,15 @@ def create_user_session(database_path, user_id):
             'INSERT INTO user_sessions (token, user_id) VALUES (?, ?)',
             (token, user_id),
         )
+        if record_login:
+            conn.execute(
+                'UPDATE users SET last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP WHERE id = ?',
+                (user_id,),
+            )
         conn.commit()
+        if record_login:
+            with _last_active_lock:
+                _last_active_cache[(database_path, user_id)] = time.monotonic()
         return token
     finally:
         conn.close()
@@ -851,6 +877,30 @@ def validate_user_session(conn, user_id, device_token):
         (device_token, user_id),
     ).fetchone()
     return row is not None
+
+
+def touch_user_last_active(conn, database_path, user_id, min_interval_seconds=LAST_ACTIVE_THROTTLE_SECONDS):
+    """Update last_active_at at most once per min_interval_seconds per user."""
+    key = (database_path, user_id)
+    now = time.monotonic()
+    with _last_active_lock:
+        last_ts = _last_active_cache.get(key)
+        if last_ts is not None and (now - last_ts) < min_interval_seconds:
+            return False
+        _last_active_cache[key] = now
+    try:
+        conn.execute(
+            'UPDATE users SET last_active_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (user_id,),
+        )
+        conn.commit()
+        return True
+    except sqlite3.Error as e:
+        logger.warning("touch_user_last_active: %s", e)
+        with _last_active_lock:
+            if _last_active_cache.get(key) == now:
+                _last_active_cache.pop(key, None)
+        return False
 
 
 def revoke_user_session(database_path, user_id, device_token):

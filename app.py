@@ -9,11 +9,11 @@ from flask_wtf.csrf import CSRFProtect, generate_csrf, validate_csrf
 from flask_compress import Compress
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from services.database import init_db, validate_user_session
+from services.database import init_db, validate_user_session, touch_user_last_active
 from services.downloader import download_queue, start_worker  # noqa: F401
 from services.lyrics import search_lyrics  # noqa: F401
 from services.common import (
-    User, get_db, get_user_status_bar_color, reset_rate_limits,
+    User, get_db, get_database_path, get_user_status_bar_color, reset_rate_limits,
     LOGIN_RATE_LIMIT_MAX_ATTEMPTS  # noqa: F401
 )
 
@@ -209,6 +209,7 @@ def load_user(user_id):
         return None
     if len(parts) == 3 and not validate_user_session(conn, uid, device_token):
         return None
+    touch_user_last_active(conn, get_database_path(), uid)
     return User(
         id=row['id'],
         username=row['username'],

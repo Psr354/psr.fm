@@ -75,7 +75,7 @@ def setup_account():
         return jsonify({'error': 'Username already taken'}), 400
 
     user_row = get_user_by_id(db_path, user_id)
-    device_token = create_user_session(db_path, user_id)
+    device_token = create_user_session(db_path, user_id, record_login=True)
     user = User(
         id=user_id,
         username=username,
@@ -119,7 +119,7 @@ def login():
         return jsonify({'error': 'Invalid username or password'}), 401
 
     clear_login_rate_limit(username)
-    device_token = create_user_session(db_path, user_row['id'])
+    device_token = create_user_session(db_path, user_row['id'], record_login=True)
     user = User(
         id=user_row['id'],
         username=user_row['username'],
