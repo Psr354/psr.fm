@@ -3,7 +3,9 @@ services:
     build: .
     container_name: psr_fm_app
     ports:
-      - "5000:5000"
+      # Loopback only by default; put a HTTPS reverse proxy in front. Set
+      # PSR_FM_BIND=0.0.0.0 (or a specific LAN IP) in .env only if the proxy runs elsewhere.
+      - "${PSR_FM_BIND:-127.0.0.1}:5000:5000"
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

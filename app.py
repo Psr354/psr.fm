@@ -109,7 +109,9 @@ def _parse_socketio_origins(raw_value):
     return origins or None
 
 
-socketio_origins = _parse_socketio_origins(os.environ.get('PSR_FM_SOCKETIO_ORIGINS', '')) or '*'
+# Unset means same-origin only (the library default). Set PSR_FM_SOCKETIO_ORIGINS to a
+# comma-separated allowlist for cross-device access from other hostnames; '*' is explicit opt-in.
+socketio_origins = _parse_socketio_origins(os.environ.get('PSR_FM_SOCKETIO_ORIGINS', ''))
 socketio = SocketIO(app, cors_allowed_origins=socketio_origins, async_mode='threading')
 app.socketio = socketio
 
@@ -127,7 +129,8 @@ MAINTENANCE_MODE = os.environ.get('PSR_FM_MAINTENANCE_MODE', '').strip().lower()
 
 @app.before_request
 def maintenance_check():
-    if MAINTENANCE_MODE:
+    # Keep the container health check passing while maintenance mode is on.
+    if MAINTENANCE_MODE and request.path != '/healthz':
         return render_template('maintenance.html'), 503
 
 
@@ -333,7 +336,8 @@ def healthz():
         get_db().execute('SELECT 1').fetchone()
         payload = {'status': 'ok', 'database': 'ok'}
         download_dir = app.config.get('DOWNLOAD_DIR') or DOWNLOAD_DIR
-        if download_dir and os.path.exists(download_dir):
+        # Disk figures are only for signed-in admins; the probe itself stays anonymous.
+        if current_user.is_authenticated and current_user.role == 'admin' and download_dir and os.path.exists(download_dir):
             import shutil
             usage = shutil.disk_usage(download_dir)
             payload['disk'] = {'free_bytes': usage.free, 'total_bytes': usage.total}

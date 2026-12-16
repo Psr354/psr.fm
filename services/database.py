@@ -649,7 +649,11 @@ def _init_settings_and_jobs_tables(cursor):
         LIMIT 1
     ''')
     duplicate_source = cursor.fetchone()
-    if not duplicate_source:
+    if duplicate_source:
+        logger.warning(
+            'Skipping unique index idx_songs_user_source_unique: duplicate (user_id, source_id) rows exist'
+        )
+    else:
         cursor.execute('''
             CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_user_source_unique
             ON songs (user_id, source_id)
@@ -1014,6 +1018,8 @@ def update_song_lyrics(database_path, song_id, lyrics, synced_lyrics, word_synce
             ''',
             (lyrics, synced_lyrics, word_synced_lyrics, status, song_id)
         )
+        # rowcount is overwritten by every later statement, so capture it now.
+        updated = cursor.rowcount > 0
         cursor.execute('SELECT track_id FROM songs WHERE id = ?', (song_id,))
         trow = cursor.fetchone()
         if trow and trow['track_id']:
@@ -1036,7 +1042,7 @@ def update_song_lyrics(database_path, song_id, lyrics, synced_lyrics, word_synce
                     (lyrics, synced_lyrics, word_synced_lyrics, track_id, song_id)
                 )
         conn.commit()
-        return cursor.rowcount > 0
+        return updated
     finally:
         conn.close()
 

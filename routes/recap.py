@@ -37,6 +37,13 @@ def log_listen():
 
     if not song_id or not session_id or not math.isfinite(seconds) or not 0 < seconds <= 30:
         return jsonify({'error': 'Invalid listening duration'}), 400
+    # Reject wrong types here (400) instead of letting sqlite raise a binding error (500).
+    if isinstance(song_id, bool) or not valid_playback_id(session_id):
+        return jsonify({'error': 'Invalid song or playback ID'}), 400
+    try:
+        song_id = int(song_id)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid song or playback ID'}), 400
     if event_id is not None and not valid_playback_id(event_id):
         return jsonify({'error': 'Invalid event ID'}), 400
 

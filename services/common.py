@@ -421,6 +421,10 @@ def check_poster_cutout_rate_limit(user_id):
 
 
 LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS = 25
+# Per-username ceiling regardless of source IP, so rotating (or spoofing) the
+# client IP cannot give unlimited password guesses against one account. Kept
+# well above the per-IP limit so a stranger cannot easily lock the owner out.
+LOGIN_USER_RATE_LIMIT_MAX_ATTEMPTS = 20
 
 
 def _client_ip():
@@ -433,6 +437,10 @@ def _login_rate_limit_key(username):
 
 def _login_ip_rate_limit_key():
     return f"ip:{_client_ip()}"
+
+
+def _login_user_rate_limit_key(username):
+    return f"user:{username.strip().lower()}"
 
 
 def _prune_expired_login_limits(now):
@@ -448,8 +456,13 @@ def check_login_rate_limit(username):
     now = time.monotonic()
     key = _login_rate_limit_key(username)
     ip_key = _login_ip_rate_limit_key()
+    user_key = _login_user_rate_limit_key(username)
     with _login_rate_limit_lock:
-        for bucket_key, limit in ((key, LOGIN_RATE_LIMIT_MAX_ATTEMPTS), (ip_key, LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS)):
+        for bucket_key, limit in (
+            (key, LOGIN_RATE_LIMIT_MAX_ATTEMPTS),
+            (ip_key, LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS),
+            (user_key, LOGIN_USER_RATE_LIMIT_MAX_ATTEMPTS),
+        ):
             timestamps = [ts for ts in _login_rate_limit_state.get(bucket_key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SECONDS]
             if len(timestamps) >= limit:
                 _login_rate_limit_state[bucket_key] = timestamps
@@ -461,9 +474,10 @@ def record_failed_login(username):
     now = time.monotonic()
     key = _login_rate_limit_key(username)
     ip_key = _login_ip_rate_limit_key()
+    user_key = _login_user_rate_limit_key(username)
     with _login_rate_limit_lock:
         _prune_expired_login_limits(now)
-        for bucket_key in (key, ip_key):
+        for bucket_key in (key, ip_key, user_key):
             timestamps = [ts for ts in _login_rate_limit_state.get(bucket_key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SECONDS]
             timestamps.append(now)
             _login_rate_limit_state[bucket_key] = timestamps
@@ -471,8 +485,10 @@ def record_failed_login(username):
 
 def clear_login_rate_limit(username):
     key = _login_rate_limit_key(username)
+    user_key = _login_user_rate_limit_key(username)
     with _login_rate_limit_lock:
         _login_rate_limit_state.pop(key, None)
+        _login_rate_limit_state.pop(user_key, None)
         _prune_expired_login_limits(time.monotonic())
 
 

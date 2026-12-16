@@ -369,13 +369,21 @@ def poster_subject_cutout():
     if len(raw_bytes) > 16 * 1024 * 1024:
         return jsonify({'error': 'Image exceeds 16 MB limit'}), 400
 
+    max_dim = 1080
+    max_source_pixels = 50_000_000
     try:
         img = Image.open(io.BytesIO(raw_bytes))
+        # Image.open is lazy: size is known before any pixel data is decoded,
+        # so a small file that expands to gigabytes is rejected here.
+        if img.width <= 0 or img.height <= 0 or img.width * img.height > max_source_pixels:
+            return jsonify({'error': 'Image dimensions are too large'}), 400
+        if img.format == 'JPEG':
+            # Let the decoder downscale while reading to cut memory and time.
+            img.draft('RGB', (max_dim * 2, max_dim * 2))
         img = ImageOps.exif_transpose(img).convert('RGBA')
     except Exception:
         return jsonify({'error': 'Invalid image file'}), 400
 
-    max_dim = 1080
     if max(img.width, img.height) > max_dim:
         img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
 
@@ -389,8 +397,8 @@ def poster_subject_cutout():
         cutout = remove(img, session=session)
         cutout = _fill_cutout_interior_holes(img, cutout)
     except Exception as exc:
-        current_app.logger.exception('Poster cutout failed')
-        return jsonify({'error': f'Cutout failed: {exc}'}), 500
+        current_app.logger.exception('Poster cutout failed: %s', exc)
+        return jsonify({'error': 'Cutout failed'}), 500
 
     out_buf = io.BytesIO()
     cutout.save(out_buf, format='PNG')

@@ -189,6 +189,8 @@ Data tersebut disimpan di folder proyek melalui bind mount (`./data:/app/data`) 
 
 Untuk akses melalui internet, gunakan HTTPS melalui reverse proxy. Konfigurasi Compose default membatasi port aplikasi ke localhost dan `.env.example` mengaktifkan `PSR_FM_COOKIE_SECURE=1`. Jangan nonaktifkan pengaturan tersebut di deployment; override development mengaktifkan HTTP hanya untuk pengujian lokal.
 
+Jika reverse proxy berjalan di mesin lain, isi `PSR_FM_BIND` di `.env` dengan alamat host yang boleh dijangkau (misalnya IP LAN), bukan `0.0.0.0`. Socket.IO hanya menerima koneksi same-origin; bila aplikasi dibuka dari hostname yang berbeda dari yang dilihat server, daftarkan origin-nya di `PSR_FM_SOCKETIO_ORIGINS` (dipisah koma).
+
 > **Catatan deployment Gunicorn:** Pertahankan `--workers 1` (seperti pada `Dockerfile`). Antrean download, rate limiter in-memory, cache storage, dan sesi Socket.IO berjalan di dalam satu proses; menaikkan jumlah worker tanpa store eksternal (seperti Redis) akan menyebabkan job download diproses ganda dan state tidak konsisten.
 
 ## Struktur Folder
