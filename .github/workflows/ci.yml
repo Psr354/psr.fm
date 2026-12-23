@@ -21,7 +21,9 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt ruff pip-audit
       - name: Audit Python dependencies
-        run: pip-audit --desc
+        # CVE-2026-137940: Pillow ImageMath crash, no fixed release yet; the app does not use ImageMath.
+        # Drop the ignore once a patched Pillow is out.
+        run: pip-audit --desc --ignore-vuln CVE-2026-137940
       - name: Check Python syntax and lint
         run: |
           python -m py_compile app.py routes/*.py services/*.py scripts/backfill_song_sources.py scripts/fetch_lyrics_batch.py tests/backend/*.py

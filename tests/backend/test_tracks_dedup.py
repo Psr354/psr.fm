@@ -107,11 +107,10 @@ class TracksDeduplicationTests(PsrFmTestCase):
         self.assertEqual(u1_lyrics['lyrics'], 'Canon lyrics')
 
         # Now login as user 2 and verify user 2 got the found lyrics
-        login_u2 = client.post('/api/login', headers={'X-CSRF-Token': csrf_admin}, json={
+        client.post('/api/login', headers={'X-CSRF-Token': csrf_admin}, json={
             'username': 'user2',
             'password': 'password123',
         })
-        csrf_u2 = self._csrf_token_from_response(login_u2)
 
         u2_lyrics = client.get(f'/api/songs/{song2_id}/lyrics').get_json()
         self.assertEqual(u2_lyrics['lyrics_status'], 'found')
@@ -157,7 +156,7 @@ class TracksDeduplicationTests(PsrFmTestCase):
         )
 
         # Login as user 2
-        login_u2 = client.post('/api/login', headers={'X-CSRF-Token': csrf_admin}, json={
+        client.post('/api/login', headers={'X-CSRF-Token': csrf_admin}, json={
             'username': 'user2',
             'password': 'password123',
         })

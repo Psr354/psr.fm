@@ -8,7 +8,6 @@
     const OFFLINE_PLAYLIST_BACKUP = 'psr354-offline-playlists';
     const MANUAL_OFFLINE_KEY = 'psr354-manual-offline';
 
-    const getEl = () => window.el || {};
     const getState = () => window.state || {};
     const getToast = (msg, type) => (typeof window.showToast === 'function' ? window.showToast(msg, type) : console.log(msg));
     const getMediaUrlName = (name) => (typeof window.mediaUrlName === 'function' ? window.mediaUrlName(name) : (name || ''));

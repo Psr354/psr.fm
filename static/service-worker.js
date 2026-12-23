@@ -1,5 +1,4 @@
-const SHELL_CACHE = 'psr354-shell-v100';
-const MEDIA_CACHE = 'psr354-media-v3';
+const SHELL_CACHE = 'psr354-shell-v101';
 const RUNTIME_CACHE = 'psr354-runtime-v2';
 const APP_SHELL_KEY = '/?offline-app-shell=1';
 const SHELL_FILES = [

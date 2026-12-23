@@ -79,7 +79,7 @@ class RecapAndSettingsTests(PsrFmTestCase):
 
     def test_recap_keeps_play_and_listening_rankings_separate(self):
         client = self.app_module.app.test_client()
-        setup_response = client.post('/api/setup', headers={'X-CSRF-Token': self._csrf_token(client)}, json={
+        client.post('/api/setup', headers={'X-CSRF-Token': self._csrf_token(client)}, json={
             'username': 'admin',
             'password': 'secret123',
         })
