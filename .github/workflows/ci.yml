@@ -39,7 +39,7 @@ jobs:
       - name: Check JavaScript syntax
         run: for f in static/js/*.js static/service-worker.js; do node --check "$f"; done
       - name: Run frontend unit tests
-        run: node --test tests/frontend/listening.test.mjs tests/frontend/listening-sync.test.mjs tests/frontend/player-queue.test.mjs
+        run: node --test tests/frontend/*.test.mjs
 
   browser-smoke:
     runs-on: ubuntu-latest

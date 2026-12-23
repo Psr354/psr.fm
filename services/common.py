@@ -54,6 +54,12 @@ _download_rate_limit_lock = Lock()
 _download_rate_limit_state = {}
 
 MAX_PASSWORD_LENGTH = 128
+MAX_USERNAME_LENGTH = 64
+# Accounts created before MAX_USERNAME_LENGTH existed must still be able to sign in.
+MAX_LOGIN_USERNAME_LENGTH = 256
+# Only these endpoints accept bodies larger than MAX_REQUEST_BYTES.
+MAX_REQUEST_BYTES = 1024 * 1024
+LARGE_BODY_ENDPOINTS = {'songs.upload_song', 'playlists.upload_cover', 'playlists.poster_subject_cutout'}
 MAX_PLAYBACK_BACKDATE_DAYS = 30
 ALLOWED_IMAGE_FORMATS = {'JPEG': '.jpg', 'PNG': '.png', 'WEBP': '.webp'}
 DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -380,6 +386,63 @@ def add_global_song_to_playlists(db, source_song, playlist_ids):
     return song_id, created, added_playlist_ids, skipped_playlist_ids
 
 
+def user_storage_quota_bytes():
+    raw = os.environ.get('PSR_FM_USER_STORAGE_QUOTA_MB', '2048').strip()
+    try:
+        mb = int(raw)
+    except ValueError:
+        mb = 2048
+    return mb * 1024 * 1024 if mb > 0 else 0
+
+
+def user_audio_usage_bytes(db, user_id, library_dir):
+    """Total size of the distinct audio files in one user's library."""
+    if not library_dir or not os.path.exists(library_dir):
+        return 0
+    total = 0
+    backfill = []
+    rows = db.execute(
+        "SELECT DISTINCT filename, file_size_bytes FROM songs WHERE user_id = ? AND filename IS NOT NULL AND filename != ''",
+        (user_id,),
+    ).fetchall()
+    for row in rows:
+        if row['file_size_bytes']:
+            total += row['file_size_bytes']
+            continue
+        safe_name = secure_filename(row['filename'])
+        path = os.path.join(library_dir, safe_name) if safe_name else ''
+        if path and os.path.isfile(path):
+            size = os.path.getsize(path)
+            total += size
+            backfill.append((size, row['filename']))
+    # Never commit a caller's open transaction just to cache sizes.
+    if backfill and not db.in_transaction:
+        try:
+            db.executemany('UPDATE songs SET file_size_bytes = ? WHERE filename = ?', backfill)
+            db.commit()
+        except sqlite3.Error:
+            db.rollback()
+    return total
+
+
+def exceeds_storage_quota(db, user_id, library_dir, filename=None, size=None):
+    """True if adding this audio would pass the quota.
+
+    Without a filename (size still unknown) it is True once the quota is used up.
+    """
+    quota = user_storage_quota_bytes()
+    if quota <= 0:
+        return False
+    if filename:
+        if db.execute('SELECT 1 FROM songs WHERE user_id = ? AND filename = ?', (user_id, filename)).fetchone():
+            return False
+        if size is None:
+            path = os.path.join(library_dir, secure_filename(filename))
+            size = os.path.getsize(path) if os.path.isfile(path) else 0
+    usage = user_audio_usage_bytes(db, user_id, library_dir)
+    return usage + size > quota if filename else usage >= quota
+
+
 def is_admin():
     """Check if current user is admin."""
     if not current_user.is_authenticated:
@@ -453,46 +516,39 @@ def _prune_expired_login_limits(now):
 
 
 def check_login_rate_limit(username):
+    """Reserve one attempt. Checking and counting share a lock so parallel guesses cannot slip through."""
     now = time.monotonic()
-    key = _login_rate_limit_key(username)
-    ip_key = _login_ip_rate_limit_key()
-    user_key = _login_user_rate_limit_key(username)
+    buckets = (
+        (_login_rate_limit_key(username), LOGIN_RATE_LIMIT_MAX_ATTEMPTS),
+        (_login_ip_rate_limit_key(), LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS),
+        (_login_user_rate_limit_key(username), LOGIN_USER_RATE_LIMIT_MAX_ATTEMPTS),
+    )
     with _login_rate_limit_lock:
-        for bucket_key, limit in (
-            (key, LOGIN_RATE_LIMIT_MAX_ATTEMPTS),
-            (ip_key, LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS),
-            (user_key, LOGIN_USER_RATE_LIMIT_MAX_ATTEMPTS),
-        ):
+        _prune_expired_login_limits(now)
+        recent = []
+        for bucket_key, limit in buckets:
             timestamps = [ts for ts in _login_rate_limit_state.get(bucket_key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SECONDS]
             if len(timestamps) >= limit:
-                _login_rate_limit_state[bucket_key] = timestamps
                 return False, int(LOGIN_RATE_LIMIT_WINDOW_SECONDS - (now - timestamps[0]))
+            recent.append((bucket_key, timestamps))
+        for bucket_key, timestamps in recent:
+            _login_rate_limit_state[bucket_key] = timestamps + [now]
         return True, None
 
 
-def record_failed_login(username):
-    now = time.monotonic()
-    key = _login_rate_limit_key(username)
-    ip_key = _login_ip_rate_limit_key()
-    user_key = _login_user_rate_limit_key(username)
-    with _login_rate_limit_lock:
-        _prune_expired_login_limits(now)
-        for bucket_key in (key, ip_key, user_key):
-            timestamps = [ts for ts in _login_rate_limit_state.get(bucket_key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SECONDS]
-            timestamps.append(now)
-            _login_rate_limit_state[bucket_key] = timestamps
-
-
 def clear_login_rate_limit(username):
-    key = _login_rate_limit_key(username)
-    user_key = _login_user_rate_limit_key(username)
+    """Forget a successful sign-in's attempts; other failures from the same IP stay counted."""
     with _login_rate_limit_lock:
-        _login_rate_limit_state.pop(key, None)
-        _login_rate_limit_state.pop(user_key, None)
+        _login_rate_limit_state.pop(_login_rate_limit_key(username), None)
+        _login_rate_limit_state.pop(_login_user_rate_limit_key(username), None)
+        ip_attempts = _login_rate_limit_state.get(_login_ip_rate_limit_key())
+        if ip_attempts:
+            ip_attempts.pop()
         _prune_expired_login_limits(time.monotonic())
 
 
 def check_password_change_rate_limit(user_id):
+    """Reserve one attempt; a correct current password clears the counter."""
     now = time.monotonic()
     key = f"pw:{user_id}"
     with _password_change_rate_limit_lock:
@@ -503,19 +559,8 @@ def check_password_change_rate_limit(user_id):
         if len(timestamps) >= PASSWORD_CHANGE_RATE_LIMIT_MAX_ATTEMPTS:
             _password_change_rate_limit_state[key] = timestamps
             return False, int(PASSWORD_CHANGE_RATE_LIMIT_WINDOW_SECONDS - (now - timestamps[0]))
+        _password_change_rate_limit_state[key] = timestamps + [now]
         return True, None
-
-
-def record_failed_password_change(user_id):
-    now = time.monotonic()
-    key = f"pw:{user_id}"
-    with _password_change_rate_limit_lock:
-        timestamps = [
-            ts for ts in _password_change_rate_limit_state.get(key, [])
-            if now - ts < PASSWORD_CHANGE_RATE_LIMIT_WINDOW_SECONDS
-        ]
-        timestamps.append(now)
-        _password_change_rate_limit_state[key] = timestamps
 
 
 def clear_password_change_rate_limit(user_id):

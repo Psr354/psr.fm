@@ -13,7 +13,7 @@ from services.metadata import extract_duration
 from services.database import (
     extract_song_source_id, extract_youtube_video_id, get_db_connection, update_song_lyrics
 )
-from services.common import save_validated_image, DEFAULT_MAX_IMAGE_BYTES
+from services.common import save_validated_image, exceeds_storage_quota, DEFAULT_MAX_IMAGE_BYTES
 from services.lyrics import search_lyrics
 
 logger = logging.getLogger(__name__)
@@ -23,6 +23,23 @@ class PersistentDownloadQueue(queue.Queue):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.db_path = None
+        self._served = {}
+        self._turn = 0
+
+    def _get(self):
+        # Serve the user who has waited longest, so one bulk import cannot starve everyone else.
+        def last_turn(index):
+            item = self.queue[index]
+            # Anything that is not a job (the stop sentinel) goes after all jobs.
+            return self._served.get(item.get('user_id'), 0) if isinstance(item, dict) else float('inf')
+
+        index = min(range(len(self.queue)), key=last_turn)
+        item = self.queue[index]
+        del self.queue[index]
+        if isinstance(item, dict):
+            self._turn += 1
+            self._served[item.get('user_id')] = self._turn
+        return item
 
     def init_db(self, db_path):
         self.db_path = db_path
@@ -84,6 +101,8 @@ class PersistentDownloadQueue(queue.Queue):
 download_queue = PersistentDownloadQueue()
 socketio_instance = None
 MAX_DOWNLOAD_DURATION_SECONDS = 600
+MAX_DOWNLOAD_FILE_BYTES = 200 * 1024 * 1024
+QUOTA_ERROR = 'Storage quota exceeded for this account'
 GENERIC_DOWNLOAD_ERROR = 'Download failed. Please check the URL or try again later.'
 
 
@@ -560,6 +579,8 @@ def _reuse_existing_song_by_source_id(db_path, library_dir, user_id, source_id, 
                 None,
             )
         if global_song:
+            if exceeds_storage_quota(conn, user_id, library_dir, global_song['filename']):
+                raise DownloadUserError(QUOTA_ERROR)
             cursor = conn.cursor()
             if existing_song:
                 cursor.execute(
@@ -728,6 +749,12 @@ def process_download(task, db_path, download_dir, album_art_dir):
         resolved_source_id = (info.get('id') or '').strip()
         source_url = spotify_metadata['source_url'] if spotify_metadata else (info.get('webpage_url') or url)
         download_url = info.get('webpage_url') or info.get('url') or extraction_url
+        is_live = info.get('is_live') or info.get('live_status') in ('is_live', 'is_upcoming')
+        duration = duration or info.get('duration') or 0
+
+    # Without a known length the limit below cannot be enforced, and a live stream never ends.
+    if is_live or not duration:
+        raise DownloadUserError('Live streams and videos of unknown length are not supported')
 
     if duration and duration > MAX_DOWNLOAD_DURATION_SECONDS:
         raise DownloadUserError('Video exceeds the 10 minute limit')
@@ -780,6 +807,7 @@ def process_download(task, db_path, download_dir, album_art_dir):
             'quiet': True,
             'no_warnings': True,
             'progress_hooks': [progress_hook],
+            'max_filesize': MAX_DOWNLOAD_FILE_BYTES,
         })
 
         with yt_dlp.YoutubeDL(ydl_opts_download) as ydl:
@@ -818,6 +846,9 @@ def process_download(task, db_path, download_dir, album_art_dir):
                 file_size_bytes = os.path.getsize(audio_full_path)
             except OSError:
                 file_size_bytes = 0
+
+        if not existing_song and exceeds_storage_quota(conn, user_id, library_dir, expected_file, file_size_bytes):
+            raise DownloadUserError(QUOTA_ERROR)
 
         cursor = conn.cursor()
         if existing_song:
@@ -869,7 +900,9 @@ def process_download(task, db_path, download_dir, album_art_dir):
         conn.close()
 
     if existing_song and reused_existing_with_file:
-        os.remove(os.path.join(library_dir, expected_file))
+        # A reused file belongs to other rows too; only remove what this job downloaded.
+        if not reused_audio:
+            os.remove(os.path.join(library_dir, expected_file))
         if album_art_filename:
             album_art_path = os.path.join(album_art_dir, album_art_filename)
             if os.path.exists(album_art_path):

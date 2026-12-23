@@ -415,19 +415,7 @@ document.addEventListener('DOMContentLoaded', () => {
         script.async = true;
         script.dataset.realtimeClient = 'true';
         script.onload = attach;
-        script.onerror = () => {
-            script.remove();
-            if (document.querySelector('script[data-realtime-client]')) return;
-            const cdnScript = document.createElement('script');
-            cdnScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js';
-            cdnScript.integrity = 'sha384-ijk2QwnixVP19l5ENflXHY2/BMo9ANUiTqH6MiVk6i7wp68I6wjNQFOcyayHgClg';
-            cdnScript.crossOrigin = 'anonymous';
-            cdnScript.async = true;
-            cdnScript.dataset.realtimeClient = 'true';
-            cdnScript.onload = attach;
-            cdnScript.onerror = () => cdnScript.remove();
-            document.head.appendChild(cdnScript);
-        };
+        script.onerror = () => script.remove();
         document.head.appendChild(script);
     }
 
@@ -900,11 +888,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) {
         logoutBtn.addEventListener('click', async () => {
-            if (confirm('Are you sure you want to sign out?')) {
+            if (confirm('Sign out? Offline playlists saved on this device will be removed.')) {
                 try {
                     await fetch('/api/logout', { method: 'POST' });
                 } finally {
                     await clearCachedAppShell();
+                    await window.clearOfflineData?.();
                     window.location.href = '/login';
                 }
             }

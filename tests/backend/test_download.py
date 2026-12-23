@@ -702,7 +702,7 @@ class DownloadAndLibraryTests(PsrFmTestCase):
         self.assertEqual(sym_res.get_json()['title'], 'Untitled')
 
         # Storage quota exceeded returns 413
-        with patch('routes.songs._user_storage_quota_bytes', return_value=10):
+        with patch('routes.songs.user_storage_quota_bytes', return_value=10):
             quota_res = client.post(
                 '/api/upload',
                 headers={'X-CSRF-Token': csrf},

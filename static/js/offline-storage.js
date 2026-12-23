@@ -309,7 +309,27 @@
             : (saved && !complete ? 'Save again to replace incomplete offline audio' : '');
     }
 
+    // Sign-out: the service worker serves cached audio without a session, so it must not stay behind.
+    async function clearOfflineData() {
+        try { localStorage.removeItem(getBackupKey()); } catch (_) {}
+        try { await caches.delete(OFFLINE_MEDIA_CACHE); } catch (_) {}
+        try {
+            const mine = (await getAllOfflinePlaylistsRaw()).filter(belongsToCurrentUser);
+            const db = await offlineDb();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+                mine.forEach((item) => tx.objectStore(OFFLINE_STORE).delete(item.id));
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error);
+            });
+            db.close();
+        } catch (error) {
+            console.warn('Could not remove offline playlists', error);
+        }
+    }
+
     // Export to window
+    window.clearOfflineData = clearOfflineData;
     window.OFFLINE_MEDIA_CACHE = OFFLINE_MEDIA_CACHE;
     window.offlineDb = offlineDb;
     window.offlinePlaylistAssets = offlinePlaylistAssets;

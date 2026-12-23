@@ -10,9 +10,10 @@ from services.database import (
 )
 from services.common import (
     User, get_json_object, get_database_path, is_admin,
-    check_login_rate_limit, record_failed_login, clear_login_rate_limit,
-    check_password_change_rate_limit, record_failed_password_change, clear_password_change_rate_limit,
-    cleanup_unreferenced_media, MAX_PASSWORD_LENGTH
+    check_login_rate_limit, clear_login_rate_limit,
+    check_password_change_rate_limit, clear_password_change_rate_limit,
+    cleanup_unreferenced_media, MAX_PASSWORD_LENGTH,
+    MAX_USERNAME_LENGTH, MAX_LOGIN_USERNAME_LENGTH
 )
 
 auth_bp = Blueprint('auth', __name__)
@@ -67,6 +68,8 @@ def setup_account():
         return jsonify({'error': f'Password must be at most {MAX_PASSWORD_LENGTH} characters'}), 400
     if len(username) < 3:
         return jsonify({'error': 'Username must be at least 3 characters'}), 400
+    if len(username) > MAX_USERNAME_LENGTH:
+        return jsonify({'error': f'Username must be at most {MAX_USERNAME_LENGTH} characters'}), 400
 
     user_id, err = create_initial_admin(db_path, username, password)
     if err == 'exists':
@@ -100,6 +103,9 @@ def login():
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
 
+    if len(username) > MAX_LOGIN_USERNAME_LENGTH:
+        return jsonify({'error': 'Invalid username or password'}), 401
+
     allowed, retry_after = check_login_rate_limit(username)
     if not allowed:
         return jsonify({
@@ -110,12 +116,10 @@ def login():
     db_path = get_database_path()
     user_row = get_user_by_username(db_path, username)
     if len(password) > MAX_PASSWORD_LENGTH:
-        record_failed_login(username)
         return jsonify({'error': 'Invalid username or password'}), 401
     password_hash = user_row['password_hash'] if user_row else _DUMMY_PASSWORD_HASH
     password_ok = check_password_hash(password_hash, password)
     if not user_row or not password_ok:
-        record_failed_login(username)
         return jsonify({'error': 'Invalid username or password'}), 401
 
     clear_login_rate_limit(username)
@@ -186,6 +190,8 @@ def create_new_user():
         return jsonify({'error': f'Password must be at most {MAX_PASSWORD_LENGTH} characters'}), 400
     if len(username) < 3:
         return jsonify({'error': 'Username must be at least 3 characters'}), 400
+    if len(username) > MAX_USERNAME_LENGTH:
+        return jsonify({'error': f'Username must be at most {MAX_USERNAME_LENGTH} characters'}), 400
 
     db_path = get_database_path()
     user_id = create_user(db_path, username, password, role='user')
@@ -260,13 +266,6 @@ def delete_user(user_id):
 @login_required
 def change_password():
     """Change current user's password."""
-    allowed, retry_after = check_password_change_rate_limit(current_user.id)
-    if not allowed:
-        return jsonify({
-            'error': 'Too many password change attempts. Please try again later.',
-            'retry_after': retry_after,
-        }), 429
-
     data = get_json_object()
     if data is None:
         return jsonify({'error': 'JSON object required'}), 400
@@ -282,12 +281,18 @@ def change_password():
     if len(new_password) > MAX_PASSWORD_LENGTH or len(current_password) > MAX_PASSWORD_LENGTH:
         return jsonify({'error': f'Password must be at most {MAX_PASSWORD_LENGTH} characters'}), 400
 
+    allowed, retry_after = check_password_change_rate_limit(current_user.id)
+    if not allowed:
+        return jsonify({
+            'error': 'Too many password change attempts. Please try again later.',
+            'retry_after': retry_after,
+        }), 429
+
     db_path = get_database_path()
     conn = get_db_connection(db_path)
     try:
         user = conn.execute('SELECT password_hash FROM users WHERE id = ?', (current_user.id,)).fetchone()
         if not user or not check_password_hash(user['password_hash'], current_password):
-            record_failed_password_change(current_user.id)
             return jsonify({'error': 'Current password is incorrect'}), 400
     finally:
         conn.close()

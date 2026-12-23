@@ -2,7 +2,7 @@ import math
 import os
 import time
 from dotenv import load_dotenv
-from flask import Flask, request, jsonify, send_from_directory, render_template, redirect, url_for
+from flask import Flask, Request, current_app, request, jsonify, send_from_directory, render_template, redirect, url_for
 from flask_login import LoginManager, login_required, current_user
 from flask_socketio import SocketIO, join_room
 from flask_wtf.csrf import CSRFProtect, generate_csrf, validate_csrf
@@ -14,7 +14,8 @@ from services.downloader import download_queue, start_worker  # noqa: F401
 from services.lyrics import search_lyrics  # noqa: F401
 from services.common import (
     User, get_db, get_database_path, get_user_status_bar_color, reset_rate_limits,
-    LOGIN_RATE_LIMIT_MAX_ATTEMPTS  # noqa: F401
+    LOGIN_RATE_LIMIT_MAX_ATTEMPTS,  # noqa: F401
+    MAX_REQUEST_BYTES, LARGE_BODY_ENDPOINTS
 )
 
 from routes.auth import auth_bp
@@ -43,7 +44,18 @@ except Exception:
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 
+
+class SizeLimitedRequest(Request):
+    """Only upload endpoints may use the large MAX_CONTENT_LENGTH."""
+
+    @property
+    def max_content_length(self):
+        limit = current_app.config['MAX_CONTENT_LENGTH']
+        return limit if self.endpoint in LARGE_BODY_ENDPOINTS else min(limit, MAX_REQUEST_BYTES)
+
+
 app = Flask(__name__)
+app.request_class = SizeLimitedRequest
 secret_key = os.environ.get('SECRET_KEY')
 if not secret_key and (os.environ.get('FLASK_ENV', '').lower() == 'production' or os.environ.get('PSR_FM_ENV', '').lower() == 'production'):
     raise RuntimeError('SECRET_KEY must be configured in production')
@@ -136,7 +148,7 @@ def maintenance_check():
 
 CSP_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' https://cdnjs.cloudflare.com; "
+    "script-src 'self'; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
     "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; "
     "img-src 'self' data: blob:; "
@@ -195,11 +207,10 @@ def csrf_protect():
 def load_user(user_id):
     raw = str(user_id or '')
     parts = raw.split(':')
-    if len(parts) not in (2, 3):
+    # A cookie without a device token cannot be revoked or expired, so it is not accepted.
+    if len(parts) != 3:
         return None
-    uid_part = parts[0]
-    token = parts[1]
-    device_token = parts[2] if len(parts) == 3 else ''
+    uid_part, token, device_token = parts
     if not uid_part.isdigit() or not token:
         return None
     uid = int(uid_part)
@@ -210,7 +221,7 @@ def load_user(user_id):
     ).fetchone()
     if not row:
         return None
-    if len(parts) == 3 and not validate_user_session(conn, uid, device_token):
+    if not validate_user_session(conn, uid, device_token):
         return None
     touch_user_last_active(conn, get_database_path(), uid)
     return User(

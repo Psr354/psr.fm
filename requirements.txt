@@ -3,7 +3,7 @@ Werkzeug==3.1.9
 requests==2.33.0
 mutagen==1.47.0
 yt-dlp>=2026.7.4
-Flask-SocketIO>=5.5.0
+Flask-SocketIO>=5.5.0,<6
 simple-websocket==1.0.0
 Pillow==13.0.0
 PyYAML==6.0.2
@@ -13,5 +13,5 @@ Flask-WTF==1.2.1
 WTForms==3.1.1
 Flask-Compress==1.14.0
 gunicorn>=23.0.0,<24.0.0
-rembg>=2.0.60
-onnxruntime>=1.20.0
+rembg>=2.0.60,<3
+onnxruntime>=1.20.0,<2

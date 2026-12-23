@@ -9,6 +9,7 @@ from werkzeug.security import generate_password_hash
 logger = logging.getLogger(__name__)
 
 LAST_ACTIVE_THROTTLE_SECONDS = 300
+SESSION_IDLE_DAYS = 30
 _last_active_lock = Lock()
 _last_active_cache = {}
 
@@ -111,6 +112,11 @@ def _init_users_and_sessions_tables(cursor):
             FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         )
     ''')
+    cursor.execute("PRAGMA table_info(user_sessions)")
+    if 'last_seen_at' not in [col[1] for col in cursor.fetchall()]:
+        cursor.execute("ALTER TABLE user_sessions ADD COLUMN last_seen_at TIMESTAMP")
+        # Existing devices start their idle window now instead of being signed out.
+        cursor.execute("UPDATE user_sessions SET last_seen_at = CURRENT_TIMESTAMP")
     cursor.execute('''
         CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id
         ON user_sessions (user_id)
@@ -855,7 +861,11 @@ def create_user_session(database_path, user_id, record_login=False):
     conn = get_db_connection(database_path)
     try:
         conn.execute(
-            'INSERT INTO user_sessions (token, user_id) VALUES (?, ?)',
+            "DELETE FROM user_sessions WHERE julianday('now') - julianday(COALESCE(last_seen_at, created_at)) > ?",
+            (SESSION_IDLE_DAYS,),
+        )
+        conn.execute(
+            'INSERT INTO user_sessions (token, user_id, last_seen_at) VALUES (?, ?, CURRENT_TIMESTAMP)',
             (token, user_id),
         )
         if record_login:
@@ -877,10 +887,16 @@ def validate_user_session(conn, user_id, device_token):
     if not device_token:
         return False
     row = conn.execute(
-        'SELECT 1 FROM user_sessions WHERE token = ? AND user_id = ?',
+        """SELECT julianday('now') - julianday(COALESCE(last_seen_at, created_at)) AS idle_days
+           FROM user_sessions WHERE token = ? AND user_id = ?""",
         (device_token, user_id),
     ).fetchone()
-    return row is not None
+    if row is None or row['idle_days'] > SESSION_IDLE_DAYS:
+        return False
+    if row['idle_days'] > 1:  # at most one write per device per day
+        conn.execute('UPDATE user_sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE token = ?', (device_token,))
+        conn.commit()
+    return True
 
 
 def touch_user_last_active(conn, database_path, user_id, min_interval_seconds=LAST_ACTIVE_THROTTLE_SECONDS):

@@ -11,7 +11,8 @@ from services.common import (
     get_db, get_database_path, get_owned_playlist, get_owned_song, get_global_song,
     add_global_song_to_playlists, get_json_object, audio_mimetype,
     queue_file_deletion, save_validated_image, resolve_owned_playlists,
-    collect_unreferenced_media_paths, check_download_rate_limit
+    collect_unreferenced_media_paths, check_download_rate_limit,
+    user_storage_quota_bytes, user_audio_usage_bytes, exceeds_storage_quota
 )
 from services.downloader import (
     download_queue, validate_song_url, validate_playlist_url,
@@ -23,6 +24,7 @@ from services.database import extract_song_source_id
 songs_bp = Blueprint('songs', __name__)
 
 MAX_SONG_META_LENGTH = 200
+QUOTA_ERROR = 'Storage quota exceeded for this account'
 SONG_LIST_COLUMNS = (
     'id, title, artist, filename, album_art, duration_seconds, '
     'source_url, source_id, play_count, lyrics_status, lyrics_updated_at, user_id, created_at'
@@ -36,65 +38,6 @@ def _max_active_downloads_per_user():
         return max(1, int(raw))
     except ValueError:
         return 5
-
-
-def _user_storage_quota_bytes():
-    raw = os.environ.get('PSR_FM_USER_STORAGE_QUOTA_MB', '2048').strip()
-    try:
-        mb = int(raw)
-    except ValueError:
-        mb = 2048
-    return mb * 1024 * 1024 if mb > 0 else 0
-
-
-def _calculate_user_audio_usage_bytes(db, user_id, library_dir):
-    if not library_dir or not os.path.exists(library_dir):
-        return 0
-    try:
-        row = db.execute(
-            """
-            SELECT COALESCE(SUM(file_size_bytes), 0) AS total,
-                   COUNT(CASE WHEN file_size_bytes = 0 OR file_size_bytes IS NULL THEN 1 END) AS missing_count
-            FROM (
-                SELECT DISTINCT filename, file_size_bytes
-                FROM songs
-                WHERE user_id = ? AND filename IS NOT NULL AND filename != ''
-            )
-            """,
-            (user_id,),
-        ).fetchone()
-        if row and row['missing_count'] == 0 and row['total'] > 0:
-            return row['total']
-    except Exception:
-        pass
-
-    total = 0
-    rows = db.execute(
-        "SELECT DISTINCT filename, file_size_bytes FROM songs WHERE user_id = ? AND filename IS NOT NULL AND filename != ''",
-        (user_id,),
-    ).fetchall()
-    to_update = []
-    for row in rows:
-        safe_name = secure_filename(row['filename'])
-        if not safe_name:
-            continue
-        sz = row['file_size_bytes'] if 'file_size_bytes' in row.keys() and row['file_size_bytes'] else 0
-        if sz > 0:
-            total += sz
-        else:
-            fpath = os.path.join(library_dir, safe_name)
-            if os.path.isfile(fpath):
-                file_sz = os.path.getsize(fpath)
-                total += file_sz
-                to_update.append((file_sz, row['filename']))
-    if to_update:
-        try:
-            for file_sz, fname in to_update:
-                db.execute("UPDATE songs SET file_size_bytes = ? WHERE filename = ?", (file_sz, fname))
-            db.commit()
-        except Exception:
-            pass
-    return total
 
 
 def _fallback_song_title(raw_filename):
@@ -116,6 +59,10 @@ def _library_audio_exists(filename):
     if not safe_name:
         return False
     return os.path.isfile(os.path.join(library_dir, safe_name))
+
+
+def _over_quota(db, filename=None):
+    return exceeds_storage_quota(db, current_user.id, current_app.config.get('LIBRARY_DIR', ''), filename)
 
 
 def _maybe_dispatch_cloned_lyrics(source_song, song_id, created):
@@ -192,6 +139,8 @@ def download_song():
         ).fetchall()
         source_song = next((row for row in candidate_songs if _library_audio_exists(row['filename'])), None)
         if source_song:
+            if _over_quota(db, source_song['filename']):
+                return jsonify({'error': QUOTA_ERROR}), 413
             song_id, created, added_playlist_ids, skipped_playlist_ids = add_global_song_to_playlists(
                 db,
                 source_song,
@@ -216,6 +165,8 @@ def download_song():
     max_active = _max_active_downloads_per_user()
     if active_jobs >= max_active:
         return jsonify({'error': f'Too many active downloads (max {max_active}). Please wait for current jobs to finish.'}), 429
+    if _over_quota(db):
+        return jsonify({'error': QUOTA_ERROR}), 413
 
     download_queue.put({'url': url, 'playlist_ids': owned_playlist_ids, 'user_id': current_user.id})
     return jsonify({'status': 'processing', 'url': url})
@@ -246,6 +197,8 @@ def import_playlist():
         return jsonify({'error': 'Playlist name is too long'}), 400
 
     db = get_db()
+    if _over_quota(db):
+        return jsonify({'error': QUOTA_ERROR}), 413
     if target_playlist_id is not None and target_playlist_id != '':
         try:
             target_playlist_id = int(target_playlist_id)
@@ -306,13 +259,16 @@ def import_playlist():
             source_song = next((row for row in candidate_songs if _library_audio_exists(row['filename'])), None)
 
         if source_song:
+            if _over_quota(db, source_song['filename']):
+                skipped_limit_count += 1
+                continue
             song_id, created, added_ids, _ = add_global_song_to_playlists(db, source_song, [target_playlist_id])
             db.commit()
             _maybe_dispatch_cloned_lyrics(source_song, song_id, created)
             reused_count += 1
             continue
 
-        if active_jobs >= max_import_active:
+        if active_jobs >= max_import_active or _over_quota(db):
             skipped_limit_count += 1
             continue
 
@@ -381,11 +337,11 @@ def upload_song():
     library_dir = current_app.config.get('LIBRARY_DIR', '')
     album_art_dir = current_app.config.get('ALBUM_ART_DIR', '')
 
-    quota_bytes = _user_storage_quota_bytes()
+    quota_bytes = user_storage_quota_bytes()
     if quota_bytes > 0:
-        current_usage = _calculate_user_audio_usage_bytes(db, current_user.id, library_dir)
+        current_usage = user_audio_usage_bytes(db, current_user.id, library_dir)
         if current_usage + file_size > quota_bytes:
-            return jsonify({'error': 'Storage quota exceeded for this account'}), 413
+            return jsonify({'error': QUOTA_ERROR}), 413
 
     unique_filename = f"{uuid.uuid4().hex}{ext}"
     save_path = os.path.join(library_dir, unique_filename)
@@ -625,6 +581,8 @@ def add_library_song(song_id):
         return jsonify({'error': 'Library song not found'}), 404
     if not _library_audio_exists(source_song['filename']):
         return jsonify({'error': 'Audio file not found on server'}), 404
+    if _over_quota(db, source_song['filename']):
+        return jsonify({'error': QUOTA_ERROR}), 413
 
     new_song_id, created, added_playlist_ids, skipped_playlist_ids = add_global_song_to_playlists(
         db,

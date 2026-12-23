@@ -105,10 +105,12 @@ class AuthTests(PsrFmTestCase):
             'password': 'secret123',
         })
         from services.common import is_admin
-        from services.database import get_user_by_id
+        from services.database import get_user_by_id, create_user_session
         user_row = get_user_by_id(self.app_module.DATABASE_PATH, 1)
+        device_token = create_user_session(self.app_module.DATABASE_PATH, 1)
         with self.app_module.app.test_request_context():
-            user = self.app_module.load_user(f"1:{user_row['session_token']}")
+            self.assertIsNone(self.app_module.load_user(f"1:{user_row['session_token']}"))
+            user = self.app_module.load_user(f"1:{user_row['session_token']}:{device_token}")
             self.assertIsNotNone(user)
             self.assertEqual(user.role, 'admin')
             with patch('services.common.get_db_connection') as mock_conn:
@@ -334,7 +336,7 @@ class AuthTests(PsrFmTestCase):
         self.assertEqual(setup_res.status_code, 200)
         csp = setup_res.headers.get('Content-Security-Policy', '')
         self.assertIn("default-src 'self'", csp)
-        self.assertIn("script-src 'self' https://cdnjs.cloudflare.com", csp)
+        self.assertIn("script-src 'self';", csp)
         self.assertIn("object-src 'none'", csp)
         self.assertNotIn('<script>', setup_res.get_data(as_text=True))
 

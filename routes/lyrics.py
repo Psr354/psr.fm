@@ -1,5 +1,5 @@
 import sys
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, current_app
 from flask_login import login_required, current_user
 
 from services.common import (
@@ -142,12 +142,27 @@ def refresh_song_lyrics(song_id):
         return jsonify({'error': 'Too many lyrics requests', 'retry_after': retry_after}), 429
 
     search_fn = _get_search_lyrics()
+    lookup_failed = False
     try:
         lyrics_data = search_fn(song['title'], song['artist'], song['duration_seconds'])
     except Exception:
+        current_app.logger.warning('Lyrics lookup failed for song %s', song_id, exc_info=True)
         lyrics_data = None
+        lookup_failed = True
 
     if not lyrics_data:
+        # A failed or empty refresh never erases lyrics that were already cached.
+        if is_owned and (song['lyrics'] or song['synced_lyrics']):
+            return jsonify({
+                'lyrics': song['lyrics'] or '',
+                'synced_lyrics': song['synced_lyrics'] or '',
+                'word_synced_lyrics': song['word_synced_lyrics'] or '',
+                'lyrics_status': song['lyrics_status'],
+                'lyrics_updated_at': song['lyrics_updated_at'],
+            })
+        if lookup_failed:
+            return jsonify({'error': 'Lyrics service unavailable. Try again later.'}), 503
+        updated_at = None
         if is_owned:
             db.execute(
                 '''
@@ -159,8 +174,6 @@ def refresh_song_lyrics(song_id):
             )
             db.commit()
             updated_at = _fetch_lyrics_updated_at(db, song['id'])
-        else:
-            updated_at = None
         return jsonify({
             'error': 'Lyrics not found',
             'lyrics': '',
@@ -170,15 +183,19 @@ def refresh_song_lyrics(song_id):
             'lyrics_updated_at': updated_at,
         }), 404
 
-    _sync_found_lyrics(db, song, lyrics_data)
-    db.commit()
+    # Previewing someone else's song must not write to their library.
+    updated_at = None
+    if is_owned:
+        _sync_found_lyrics(db, song, lyrics_data)
+        db.commit()
+        updated_at = _fetch_lyrics_updated_at(db, song['id'])
 
     return jsonify({
         'lyrics': lyrics_data.get('lyrics', ''),
         'synced_lyrics': lyrics_data.get('synced_lyrics', ''),
         'word_synced_lyrics': lyrics_data.get('word_synced_lyrics', ''),
         'lyrics_status': 'found',
-        'lyrics_updated_at': _fetch_lyrics_updated_at(db, song['id']),
+        'lyrics_updated_at': updated_at,
     })
 
 

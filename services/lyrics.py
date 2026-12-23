@@ -530,8 +530,13 @@ def search_lyrics(title, artist, duration):
 
     best_result = None
     best_rank = 0
+    primary_error = None
     for clean_title, clean_artist in variants:
-        result = _search_lyrics_variant(clean_title, clean_artist, duration)
+        try:
+            result = _search_lyrics_variant(clean_title, clean_artist, duration)
+        except requests.RequestException as exc:
+            primary_error = exc
+            break
         rank = _lyrics_quality_rank(result)
         if rank >= 3:
             return result
@@ -560,4 +565,7 @@ def search_lyrics(title, artist, duration):
             best_result = fallback
             best_rank = rank
 
+    # An outage is not the same as "this song has no lyrics": let callers keep what they have.
+    if best_result is None and primary_error is not None:
+        raise primary_error
     return best_result
