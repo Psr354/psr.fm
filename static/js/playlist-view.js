@@ -403,7 +403,10 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
             row.setAttribute('aria-selected', String(selected));
         });
         const bar = document.getElementById('selection-bar');
-        if (bar) bar.hidden = !active;
+        if (bar) {
+            if (active && bar.hidden) fillPlaylistPicker();
+            bar.hidden = !active;
+        }
         const count = document.getElementById('selection-count');
         if (count) count.textContent = `${selectedSongIds.size} lagu dipilih`;
     }
@@ -446,6 +449,87 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
     document.getElementById('selection-cancel')?.addEventListener('click', clearSelection);
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && selectedSongIds.size) clearSelection();
+    });
+
+    // ---- actions on the selected songs ----
+    let bulkBusy = false;
+    const selectedSongs = () => state.currentPlaylistSongs.filter((song) => selectedSongIds.has(song.id));
+
+    async function fillPlaylistPicker() {
+        const picker = document.getElementById('selection-playlist');
+        if (!picker) return;
+        picker.length = 1;
+        try {
+            const response = await fetch('/api/playlists');
+            if (!response.ok) return;
+            const others = (await response.json()).filter((p) => p.id !== state.currentPlaylistId);
+            picker.length = 1;
+            others.forEach((p) => picker.add(new Option(p.name, p.id)));
+        } catch (error) {
+            console.warn('Could not list playlists', error);
+        }
+    }
+
+    // One request per song through the existing endpoints; returns how many failed.
+    async function runBulk(songs, request) {
+        bulkBusy = true;
+        const controls = document.querySelectorAll('#selection-bar button, #selection-bar select');
+        controls.forEach((control) => { control.disabled = true; });
+        let failed = 0;
+        for (const song of songs) {
+            try {
+                if (!(await request(song)).ok) failed += 1;
+            } catch (error) {
+                failed += 1;
+            }
+        }
+        controls.forEach((control) => { control.disabled = false; });
+        bulkBusy = false;
+        return failed;
+    }
+
+    function reportBulk(total, failed, done) {
+        if (failed) showToast(`${total - failed} lagu ${done}, ${failed} gagal`, 'error');
+        else showToast(`${total} lagu ${done}`, 'success');
+    }
+
+    document.getElementById('selection-queue')?.addEventListener('click', () => {
+        const songs = selectedSongs();
+        state.playQueue.push(...songs);
+        app.updateQueueUI();
+        clearSelection();
+        reportBulk(songs.length, 0, 'masuk antrean');
+    });
+
+    document.getElementById('selection-playlist')?.addEventListener('change', async (event) => {
+        const playlistId = Number.parseInt(event.target.value, 10);
+        event.target.value = '';
+        const songs = selectedSongs();
+        if (!Number.isFinite(playlistId) || !songs.length || bulkBusy) return;
+        if (isOfflineMode()) return showToast('Tidak bisa saat offline', 'error');
+        const failed = await runBulk(songs, (song) => fetch(`/api/songs/${song.id}/playlists`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({playlist_ids: [playlistId]})
+        }));
+        clearSelection();
+        reportBulk(songs.length, failed, 'ditambahkan ke playlist');
+    });
+
+    document.getElementById('selection-remove')?.addEventListener('click', async () => {
+        const songs = selectedSongs();
+        const playlist = state.currentPlaylist;
+        const playlistId = state.currentPlaylistId;
+        if (!songs.length || !playlistId || bulkBusy) return;
+        if (isOfflineMode()) return showToast('Tidak bisa saat offline', 'error');
+        if (!confirm(`Hapus ${songs.length} lagu dari playlist ini? Lagu yang tidak ada di playlist lain akan dihapus permanen.`)) return;
+        const failed = await runBulk(songs, (song) => fetch(
+            `/api/songs/${song.id}?playlist_id=${encodeURIComponent(playlistId)}`, {method: 'DELETE'}
+        ));
+        clearSelection();
+        reportBulk(songs.length, failed, 'dihapus');
+        if (state.currentPlaylistId === playlistId && playlist) await openPlaylist(playlist);
+        loadPlaylists();
     });
 
     // Scroll the page while a finger drag rests near the top or bottom edge.
