@@ -152,6 +152,12 @@
                     </div>
                 </div>
                 <div id="playlist-songs-list" class="songs-list"></div>
+                <div id="selection-bar" class="selection-bar" hidden>
+                    <span id="selection-count" aria-live="polite"></span>
+                    <span class="selection-hint">Geser salah satu untuk memindahkan semuanya</span>
+                    <button id="selection-all" class="btn-secondary compact" type="button">Semua</button>
+                    <button id="selection-cancel" class="btn-secondary compact" type="button">Batal</button>
+                </div>
             </div>
 
             <div id="search-view" class="view">
@@ -583,6 +589,7 @@
             <button type="button" data-context-action="play-next"><i class="fas fa-forward-step"></i><span>Play next</span></button>
             <button type="button" data-context-action="queue"><i class="fas fa-list-ul"></i><span>Add to queue</span></button>
             <button type="button" data-context-action="download"><i class="fas fa-download"></i><span>Download</span></button>
+            <button type="button" data-context-action="select-many"><i class="fas fa-list-check"></i><span>Pilih banyak</span></button>
             <button type="button" data-context-action="add-playlist"><i class="fas fa-plus"></i><span>Add to playlist</span></button>
         </div>
     <aside id="lyrics-panel" class="lyrics-panel" aria-hidden="true">

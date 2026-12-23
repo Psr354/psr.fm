@@ -1,6 +1,26 @@
 // ==========================================
 // PLAYLIST, LIBRARY & DASHBOARD VIEWS MODULE
 // ==========================================
+// New song order after a drag: every selected song travels with the dragged one,
+// lands where it was dropped, and keeps its original relative order.
+function moveSongBlock(originalIds, droppedIds, draggedId, selectedIds) {
+    if (!selectedIds.has(draggedId)) return droppedIds;
+    const block = originalIds.filter((id) => selectedIds.has(id));
+    return droppedIds.flatMap((id) => {
+        if (id === draggedId) return block;
+        return selectedIds.has(id) ? [] : [id];
+    });
+}
+
+// Ids from the anchor to the clicked row, in either direction.
+function songRange(ids, anchorId, targetId) {
+    const from = ids.indexOf(anchorId);
+    const to = ids.indexOf(targetId);
+    if (to < 0) return [];
+    if (from < 0) return [targetId];
+    return ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+
 window.createPlaylistViewModule = function createPlaylistViewModule(app) {
     const { state, el } = app;
     const escapeHtml = (...args) => app.escapeHtml(...args);
@@ -366,8 +386,103 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
         }
     }
 
+    // ---- multi-select ----
+    const selectedSongIds = new Set();
+    let selectionPlaylistId = null;
+    let selectionAnchorId = null;
+
+    const songRows = () => [...document.querySelectorAll('#playlist-songs-list .song-item.is-reorderable')];
+    const rowId = (row) => Number.parseInt(row.dataset.id, 10);
+
+    function paintSelection() {
+        const active = selectedSongIds.size > 0;
+        document.getElementById('playlist-songs-list')?.classList.toggle('selecting', active);
+        songRows().forEach((row) => {
+            const selected = selectedSongIds.has(rowId(row));
+            row.classList.toggle('selected', selected);
+            row.setAttribute('aria-selected', String(selected));
+        });
+        const bar = document.getElementById('selection-bar');
+        if (bar) bar.hidden = !active;
+        const count = document.getElementById('selection-count');
+        if (count) count.textContent = `${selectedSongIds.size} lagu dipilih`;
+    }
+
+    function clearSelection() {
+        selectedSongIds.clear();
+        selectionAnchorId = null;
+        paintSelection();
+    }
+
+    function toggleSelection(songId) {
+        if (!selectedSongIds.delete(songId)) selectedSongIds.add(songId);
+        selectionAnchorId = songId;
+        paintSelection();
+    }
+
+    function selectRange(songId) {
+        songRange(songRows().map(rowId), selectionAnchorId, songId).forEach((id) => selectedSongIds.add(id));
+        if (selectionAnchorId === null) selectionAnchorId = songId;
+        paintSelection();
+    }
+
+    // Ctrl/Cmd adds one, Shift adds a range, and while selecting a plain tap toggles.
+    function handleSelectionClick(event, row) {
+        const picking = event.ctrlKey || event.metaKey || event.shiftKey;
+        if (!picking && !selectedSongIds.size) return;
+        if (event.target.closest('button') && !event.target.closest('.drag-handle')) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        app.closeSongContextMenu?.();
+        if (event.target.closest('.drag-handle')) return;
+        if (event.shiftKey) selectRange(rowId(row));
+        else toggleSelection(rowId(row));
+    }
+
+    document.getElementById('selection-all')?.addEventListener('click', () => {
+        songRows().forEach((row) => selectedSongIds.add(rowId(row)));
+        paintSelection();
+    });
+    document.getElementById('selection-cancel')?.addEventListener('click', clearSelection);
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && selectedSongIds.size) clearSelection();
+    });
+
+    // Scroll the page while a finger drag rests near the top or bottom edge.
+    function createEdgeScroller(container, onScroll) {
+        let pointerY = null;
+        let frame = null;
+        const scroller = () => {
+            let node = container.parentElement;
+            while (node && !(node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY))) {
+                node = node.parentElement;
+            }
+            return node || document.scrollingElement;
+        };
+        const step = () => {
+            const target = scroller();
+            const speed = pointerY < 110 ? -10 : (pointerY > window.innerHeight - 170 ? 10 : 0);
+            if (speed) {
+                const before = target.scrollTop;
+                target.scrollTop += speed;
+                if (target.scrollTop !== before) onScroll(pointerY);
+            }
+            frame = requestAnimationFrame(step);
+        };
+        return {
+            move(y) {
+                pointerY = y;
+                if (frame === null) frame = requestAnimationFrame(step);
+            },
+            stop() {
+                if (frame !== null) cancelAnimationFrame(frame);
+                frame = null;
+            },
+        };
+    }
+
     function getDragAfterElement(container, y) {
-        const draggableElements = [...container.querySelectorAll('.song-item.is-reorderable:not(.dragging)')];
+        const draggableElements = [...container.querySelectorAll('.song-item.is-reorderable:not(.dragging):not(.dragging-group)')];
         return draggableElements.reduce((closest, child) => {
             const box = child.getBoundingClientRect();
             const offset = y - box.top - box.height / 2;
@@ -382,28 +497,49 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
         if (!state.currentPlaylistId) return;
         let draggedItem = null;
 
+        const moveDraggedTo = (y) => {
+            if (!draggedItem) return;
+            const afterElement = getDragAfterElement(container, y);
+            if (afterElement == null) container.appendChild(draggedItem);
+            else container.insertBefore(draggedItem, afterElement);
+        };
+        const edgeScroller = createEdgeScroller(container, moveDraggedTo);
+
+        const startDrag = (item) => {
+            draggedItem = item;
+            item.classList.add('dragging');
+            if (!selectedSongIds.has(rowId(item))) return;
+            songRows().forEach((row) => {
+                if (row !== item && selectedSongIds.has(rowId(row))) row.classList.add('dragging-group');
+            });
+        };
+
         const finishReorder = async (item) => {
             if (!item) return;
+            edgeScroller.stop();
             item.classList.remove('dragging');
+            songRows().forEach(row => row.classList.remove('dragging-group'));
             draggedItem = null;
-            const songIds = [...container.querySelectorAll('.song-item.is-reorderable')]
-                .map(row => Number.parseInt(row.dataset.id, 10))
-                .filter(Number.isFinite);
+            const droppedIds = songRows().map(rowId).filter(Number.isFinite);
 
             const currentOrder = state.currentPlaylistSongs.map(song => song.id);
-            if (songIds.join(',') === currentOrder.join(',')) return;
+            // A drop back where it started must not gather a scattered selection.
+            if (droppedIds.join(',') === currentOrder.join(',')) return;
+            const songIds = moveSongBlock(currentOrder, droppedIds, rowId(item), selectedSongIds);
+            if (songIds.join(',') === currentOrder.join(',')) {
+                renderSongs(state.currentPlaylistSongs, 'playlist-songs-list', true);
+                return;
+            }
 
             const byId = new Map(state.currentPlaylistSongs.map(song => [song.id, song]));
             state.currentPlaylistSongs = songIds.map(songId => byId.get(songId)).filter(Boolean);
             state.viewedPlaylistSongs = state.currentPlaylistSongs;
             updatePlaylistMeta();
+            renderSongs(state.currentPlaylistSongs, 'playlist-songs-list', true);
 
             try {
                 await savePlaylistSongOrder(songIds);
                 showToast('Playlist order saved', 'success');
-                state.viewedPlaylistSongs = Array.isArray(state.currentPlaylistSongs) ? state.currentPlaylistSongs : [];
-        renderSongs(state.currentPlaylistSongs, 'playlist-songs-list', true);
-                highlightPlayingSong();
             } catch (err) {
                 showToast(err.message || 'Failed to save song order', 'error');
                 if (state.currentPlaylist) openPlaylist(state.currentPlaylist);
@@ -411,10 +547,8 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
         };
 
         container.querySelectorAll('.song-item.is-reorderable').forEach((item) => {
-            item.addEventListener('dragstart', () => {
-                draggedItem = item;
-                item.classList.add('dragging');
-            });
+            item.addEventListener('click', (event) => handleSelectionClick(event, item), true);
+            item.addEventListener('dragstart', () => startDrag(item));
 
             item.addEventListener('dragend', () => finishReorder(item));
 
@@ -423,17 +557,15 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
             handle.addEventListener('touchstart', (event) => {
                 if (event.touches.length !== 1) return;
                 event.preventDefault();
-                draggedItem = item;
-                item.classList.add('dragging');
+                startDrag(item);
             }, {passive: false});
             handle.addEventListener('touchmove', (event) => {
                 if (draggedItem !== item) return;
                 event.preventDefault();
                 const touch = event.touches[0];
                 if (!touch) return;
-                const afterElement = getDragAfterElement(container, touch.clientY);
-                if (afterElement == null) container.appendChild(item);
-                else container.insertBefore(item, afterElement);
+                moveDraggedTo(touch.clientY);
+                edgeScroller.move(touch.clientY);
             }, {passive: false});
             handle.addEventListener('touchend', (event) => {
                 if (draggedItem !== item) return;
@@ -448,13 +580,18 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
         container.ondragover = (e) => {
             if (!draggedItem) return;
             e.preventDefault();
-            const afterElement = getDragAfterElement(container, e.clientY);
-            if (afterElement == null) {
-                container.appendChild(draggedItem);
-            } else {
-                container.insertBefore(draggedItem, afterElement);
-            }
+            moveDraggedTo(e.clientY);
         };
+
+        // Keep the selection across re-renders of the same playlist only.
+        if (selectionPlaylistId !== state.currentPlaylistId) {
+            selectionPlaylistId = state.currentPlaylistId;
+            selectedSongIds.clear();
+            selectionAnchorId = null;
+        }
+        const presentIds = new Set(songRows().map(rowId));
+        selectedSongIds.forEach((id) => { if (!presentIds.has(id)) selectedSongIds.delete(id); });
+        paintSelection();
     }
 
     function renderDashboardFallback(message = 'Save a playlist offline while online, then it will appear here when the server is unreachable.') {
@@ -527,6 +664,7 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
 
         container.innerHTML = '';
         if (songs.length === 0) {
+            if (containerId === 'playlist-songs-list') clearSelection();
             const isSearch = containerId === 'search-results';
             renderEmptyState(container, {
                 icon: isSearch ? 'fa-search' : 'fa-compact-disc',
@@ -569,10 +707,12 @@ window.createPlaylistViewModule = function createPlaylistViewModule(app) {
             div.addEventListener('click', (e) => {
                 if (!e.target.closest('.delete-song') && !e.target.closest('.download-song') && !e.target.closest('.drag-handle') && !e.target.closest('.song-add-playlist')) playSong(songs, index);
             });
+            const menuOptions = {play: () => playSong(songs, index)};
+            if (canReorder) menuOptions.select = () => toggleSelection(song.id);
             div.addEventListener('contextmenu', (event) => {
-                openSongContextMenu(song, event, {play: () => playSong(songs, index)});
+                openSongContextMenu(song, event, menuOptions);
             });
-            addSongLongPress(div, song, {play: () => playSong(songs, index)});
+            addSongLongPress(div, song, menuOptions);
             container.appendChild(div);
         });
 

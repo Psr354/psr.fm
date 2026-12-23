@@ -156,6 +156,7 @@ window.createQueueModule = function createQueueModule(app) {
 
     let contextSong = null;
     let contextSongPlay = null;
+    let contextSongSelect = null;
     let contextSongIsLibrary = false;
 
     function closeSongContextMenu() {
@@ -164,14 +165,17 @@ window.createQueueModule = function createQueueModule(app) {
         menu?.setAttribute('aria-hidden', 'true');
         contextSong = null;
         contextSongPlay = null;
+        contextSongSelect = null;
     }
 
-    function openSongContextMenu(song, event, {isLibrary = false, play} = {}) {
+    function openSongContextMenu(song, event, {isLibrary = false, play, select} = {}) {
         const menu = document.getElementById('song-context-menu');
         if (!menu || !song) return;
         event.preventDefault();
         contextSong = song;
         contextSongPlay = play;
+        contextSongSelect = select;
+        menu.querySelector('[data-context-action="select-many"]')?.classList.toggle('is-hidden', !select);
         contextSongIsLibrary = isLibrary;
         menu.querySelector('[data-context-action="add-playlist"]')?.classList.toggle('is-hidden', !isLibrary);
         menu.classList.add('active');
@@ -183,7 +187,7 @@ window.createQueueModule = function createQueueModule(app) {
     }
 
     function addSongLongPress(element, song, options = {}) {
-        if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) element.draggable = false;
+        if (window.matchMedia?.('(pointer: coarse)').matches) element.draggable = false;
         let timer = null;
         let startX = 0;
         let startY = 0;
@@ -194,6 +198,7 @@ window.createQueueModule = function createQueueModule(app) {
         };
 
         element.addEventListener('touchstart', (event) => {
+            longPressTriggered = false;
             if (event.touches.length !== 1 || event.target.closest('button, a, input')) return;
             const touch = event.touches[0];
             startX = touch.clientX;
@@ -226,6 +231,7 @@ window.createQueueModule = function createQueueModule(app) {
         if (!action || !contextSong) return;
         const song = contextSong;
         if (action === 'play') contextSongPlay?.();
+        if (action === 'select-many') contextSongSelect?.();
         if (action === 'play-next') enqueueSong(song, true);
         if (action === 'queue') enqueueSong(song);
         if (action === 'download') {

@@ -110,9 +110,18 @@ button { touch-action: manipulation; }
 .song-item:hover { background-color: rgba(255,255,255,0.055); border-color: var(--border-subtle); }
 .song-item.is-playing { background-color: rgba(var(--accent-rgb), 0.1); border: 1px solid rgba(var(--accent-rgb), 0.2); }
 .song-item.is-playing .song-title { color: var(--accent-color); }
-.song-item.is-reorderable { cursor: grab; }
+.song-item.is-reorderable { cursor: grab; -webkit-user-select: none; user-select: none; }
 .song-item.is-reorderable:active { cursor: grabbing; }
+.song-item.selected, .song-item.selected:hover { background: rgba(var(--accent-rgb), 0.18); border-color: rgba(var(--accent-rgb), 0.55); }
 .song-item.dragging { opacity: 0.46; background: rgba(var(--accent-rgb), 0.12); border-color: rgba(var(--accent-rgb), 0.34); }
+.song-item.dragging-group { opacity: 0.3; }
+.songs-list.selecting .song-item::before { content: ''; flex: 0 0 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-muted); text-align: center; font-size: 12px; line-height: 18px; }
+.songs-list.selecting .song-item.selected::before { content: '\2713'; border-color: var(--accent-color); background: var(--accent-color); color: #000; }
+.selection-bar { position: sticky; bottom: -112px; z-index: 20; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(var(--accent-rgb), 0.45); background: var(--bg-main, #070908); }
+.selection-bar[hidden] { display: none; }
+@media (max-width: 768px) { .selection-bar { bottom: -166px; } }
+.selection-bar #selection-count { font-weight: 600; }
+.selection-hint { flex: 1; min-width: 120px; color: var(--text-muted); font-size: 12px; }
 .drag-handle {
     width: 28px;
     height: 36px;
